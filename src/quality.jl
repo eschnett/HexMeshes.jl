@@ -38,7 +38,7 @@ function mesh_quality(mesh::Mesh{D, T};
                       nodes = range(zero(T), one(T); length = 3)) where {D, T}
     refs    = collect(T, nodes)
     samples = vec(collect(Iterators.product(ntuple(_ -> refs, Val(D))...)))
-    np = npatches(mesh)
+    np = n_patches(mesh)
     elem_sJ = fill(T(Inf), mesh.Ne)        # per-element min scaled Jacobian
     pp_sJ   = fill(T(Inf), np)             # per-patch worst (min) scaled Jacobian
     pp_cnd  = ones(T, np)                  # per-patch worst (max) condition number

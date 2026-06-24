@@ -8,7 +8,7 @@ using HexMeshes: Mesh, PatchDesc, Cubic, Inflation, Shell,
                  make_uniform_line_mesh, make_uniform_quad_mesh, make_uniform_hex_mesh,
                  make_cubed_square_mesh, make_cubed_cube_mesh,
                  make_inflated_square_mesh, make_inflated_cube_mesh,
-                 nv, npatches, locate_point, locate_patch,
+                 n_vertices, n_patches, locate_point, locate_patch,
                  patch_to_global, global_to_patch,
                  default_tol
 using StaticArrays
@@ -63,7 +63,7 @@ using Test
             m = make_cubed_square_mesh(T, 3, T(1)/5)
             @test m isa Mesh{2, T}
             @test eltype(m.vertex_coords) === T
-            @test npatches(m) == 5
+            @test n_patches(m) == 5
             # Origin lies in the inner Cubic patch.
             @test locate_patch(m, SVector{2, T}(T(0), T(0))) == 1
         end
@@ -74,7 +74,7 @@ using Test
             m = make_cubed_cube_mesh(T, 2, T(1)/5)
             @test m isa Mesh{3, T}
             @test eltype(m.vertex_coords) === T
-            @test npatches(m) == 7
+            @test n_patches(m) == 7
             @test locate_patch(m, SVector{3, T}(T(0), T(0), T(0))) == 1
         end
     end
@@ -83,7 +83,7 @@ using Test
         for T in (Float32, Float64, BigFloat)
             m = make_inflated_square_mesh(T, T(1)/10, T(3)/10, one(T), 3)
             @test m isa Mesh{2, T}
-            @test npatches(m) == 9
+            @test n_patches(m) == 9
             # Random round-trip ξ → global → ξ on every patch.
             tol = 5 * default_tol(T)
             for patch_index in 1:9
@@ -194,7 +194,7 @@ using Test
         for T in (Float32, Float64, BigFloat)
             m = make_inflated_cube_mesh(T, T(1)/10, T(3)/10, one(T), 2)
             @test m isa Mesh{3, T}
-            @test npatches(m) == 13
+            @test n_patches(m) == 13
             tol = 5 * default_tol(T)
             for patch_index in 1:13
                 pd = m.patch_desc[patch_index]

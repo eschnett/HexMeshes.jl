@@ -48,6 +48,9 @@ according to `outer_bc`:
 
 * `:dirichlet` (default) — `bdry = 1`.
 * `:sommerfeld` — `bdry = 7` (first-order radiative absorbing BC).
+* `:excision` (alias `:outflow`) — `bdry = 8` (pure outflow / no SAT).
+  Rarely used for the inflated-square outer boundary, but accepted for
+  consistency with `make_annulus_mesh` / `make_shell_mesh`.
 
 The returned `Mesh{2, T}` has all four patch fields populated:
 `patch_desc` carries 9 `PatchDesc{2, T}` entries (one `Cubic` + four
@@ -68,10 +71,7 @@ function _inflated_square_skeleton(::Type{T}, L::Real, R1::Real, R2::Real,
                                     M_i::Union{Nothing, Int} = nothing,
                                     M_s::Union{Nothing, Int} = nothing,
                                     outer_bc::Symbol = :dirichlet) where {T}
-    outer_bc_tag = outer_bc === :dirichlet  ? Int8(1) :
-                   outer_bc === :sommerfeld ? Int8(7) :
-                   error("_inflated_square_skeleton: outer_bc must be " *
-                         ":dirichlet or :sommerfeld, got $(repr(outer_bc))")
+    outer_bc_tag = _bc_tag(outer_bc; outer = true)
     @assert M ≥ 1
     @assert L > 0
     @assert L * sqrt(2) < R1 "inner circle R1 must enclose the square corner (L·√2)"

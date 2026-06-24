@@ -8,8 +8,8 @@ using HexMeshes: Mesh, PatchKind, Cubic, Wedge, Inflation, Shell, BilinearQuad,
                  PatchDesc, dims,
                  make_uniform_quad_mesh, make_cubed_square_mesh,
                  make_inflated_square_mesh, make_annulus_mesh, make_two_hole_disk_mesh,
-                 nv, npatches,
-                 element_vertices, element_point_and_jac, locate_point, invert_element_map,
+                 n_vertices, n_patches,
+                 element_vertices, element_point_and_jac, locate_point,
                  interpolate_field, patch_to_global, global_to_patch,
                  bilinear_shape, bilinear_dshape,
                  bilinear_map, bilinear_jacobian,
@@ -30,20 +30,20 @@ using Test
         @test size(m.conn.bdry)           == (4, 12)
         @test size(m.vertex_coords)  == (2, 4 * 5)
         @test size(m.vertex_idx)     == (4, 12)
-        @test nv(m) == 20
+        @test n_vertices(m) == 20
     end
 
     @testset "Square shorthand: equal element count in both axes" begin
         m = make_uniform_quad_mesh(Float64, 3, 0.0, 1.0)
         @test m.Ne == 9
-        @test nv(m) == 16
+        @test n_vertices(m) == 16
     end
 
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
         Mx, My = 3, 3
         m = make_uniform_quad_mesh(Float64, Mx, My, 0.0, 1.0)
-        @test nv(m) == (Mx + 1) * (My + 1)
-        @test nv(m) < 4 * m.Ne                     # sharing happened
+        @test n_vertices(m) == (Mx + 1) * (My + 1)
+        @test n_vertices(m) < 4 * m.Ne                     # sharing happened
 
         # Element 1 (mx=my=1) shares its +x face (vertices 2, 3) with
         # element 2 (mx=2, my=1) which on its −x face owns vertices 1, 4.
@@ -133,23 +133,6 @@ using Test
             J = bilinear_jacobian(verts, ξ, η)
             @test J isa SMatrix{2, 2, Float64, 4}
             @test J ≈ SMatrix{2, 2, Float64}(1, 0, 0, 1)
-        end
-    end
-
-    @testset "invert_element_map (deprecated): round-trips bilinear_map" begin
-        # The 2D `invert_element_map` is deprecated. This testset still
-        # exercises it as a smoke test; the depwarn fires once per
-        # session (Base-level deduplication on the call id).
-        verts = (SVector{2, Float64}(0.0, 0.0),
-                 SVector{2, Float64}(2.0, 0.1),
-                 SVector{2, Float64}(2.3, 1.4),
-                 SVector{2, Float64}(0.2, 1.2))
-        for (ξ_raw, η_raw) in ((0.3, 0.4), (0.1, 0.9), (0.6, 0.6))
-            ξ_in = SVector{2, Float64}(ξ_raw, η_raw)
-            p = bilinear_map(verts, ξ_in[1], ξ_in[2])
-            ξ_out, ok = invert_element_map(verts, p)
-            @test ok
-            @test ξ_out ≈ ξ_in atol=1e-10
         end
     end
 
@@ -260,7 +243,7 @@ using Test
         # node positions in the (i, j) lattice.
         for (M, R) in ((3, 0.3), (5, 0.2))
             m = make_cubed_square_mesh(Float64, M, R)
-            @test nv(m) < 4 * m.Ne
+            @test n_vertices(m) < 4 * m.Ne
         end
     end
 
@@ -301,9 +284,9 @@ using Test
         @test m.patch_desc[2].inflation.R1 == 0.3
         @test m.patch_desc[6].shell.R2    == 1.0
         @test m.Ne == length(m.patch_id)
-        @test size(m.vertex_coords) == (2, nv(m))
+        @test size(m.vertex_coords) == (2, n_vertices(m))
         @test size(m.vertex_idx) == (4, m.Ne)
-        @test npatches(m) == 9
+        @test n_patches(m) == 9
     end
 
     @testset "make_inflated_square_mesh: patch kinds cover (Cubic, Inflation, Shell)" begin
@@ -319,7 +302,7 @@ using Test
         R2 = m.patch_desc[6].shell.R2
         # Every vertex inside disk of radius R2.
         maxr = maximum(sqrt(m.vertex_coords[1, v]^2 + m.vertex_coords[2, v]^2)
-                       for v in 1:nv(m))
+                       for v in 1:n_vertices(m))
         @test maxr ≤ R2 + 1e-12
         # All outer-boundary nodes on r = R2 exactly (the bilinear-patch
         # corners — analytic-Jacobian downstream geometry maps the
@@ -473,9 +456,9 @@ using Test
                                A = 8.0, R_mid = 13.0,
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         @test m isa Mesh{2, Float64}
-        @test npatches(m) == 28
+        @test n_patches(m) == 28
         @test m.Ne == length(m.patch_id)
-        @test size(m.vertex_coords) == (2, nv(m))
+        @test size(m.vertex_coords) == (2, n_vertices(m))
         @test size(m.vertex_idx) == (4, m.Ne)
 
         # Patch-kind layout: 8 hole inflation, 8 butterfly, 6 outer
@@ -485,7 +468,7 @@ using Test
                         fill(Inflation, 6); fill(Shell, 6)]
 
         # Vertex dedup actually merged shared faces.
-        @test nv(m) < 4 * m.Ne
+        @test n_vertices(m) < 4 * m.Ne
 
         # Neighbour pointers symmetric.
         for e in 1:m.Ne, f in 1:4
@@ -567,7 +550,7 @@ using Test
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         # patch_to_global ↔ global_to_patch over all 28 patches (covers the
         # BilinearQuad Newton inverse and the off-centre inflation inverse).
-        for p in 1:npatches(m)
+        for p in 1:n_patches(m)
             pd = m.patch_desc[p]
             for _ in 1:20
                 ξ = SVector{2, Float64}(rand(), rand())
@@ -598,11 +581,11 @@ using Test
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2,
                                mode = :touching)
         @test m isa Mesh{2, Float64}
-        @test npatches(m) == 26
+        @test n_patches(m) == 26
         kinds = [pd.kind for pd in m.patch_desc]
         @test kinds == [fill(Inflation, 8); fill(BilinearQuad, 6);
                         fill(Inflation, 6); fill(Shell, 6)]
-        @test nv(m) < 4 * m.Ne
+        @test n_vertices(m) < 4 * m.Ne
 
         # Neighbour symmetry.
         for e in 1:m.Ne, f in 1:4
@@ -637,10 +620,10 @@ using Test
         # The two hole squares share the edge x = 0, y ∈ [−s, s]: some
         # vertices land exactly on x = 0 between the holes.
         @test any(v -> abs(m.vertex_coords[1, v]) < 1.0e-12 &&
-                       abs(m.vertex_coords[2, v]) ≤ s + 1.0e-12, 1:nv(m))
+                       abs(m.vertex_coords[2, v]) ≤ s + 1.0e-12, 1:n_vertices(m))
 
         # Round-trip over all 26 patches.
-        for p in 1:npatches(m)
+        for p in 1:n_patches(m)
             pd = m.patch_desc[p]
             for _ in 1:20
                 ξ = SVector{2, Float64}(rand(), rand())
@@ -690,7 +673,7 @@ using Test
         )
         for (name, m, mfin) in cases
             # Same topology as the finite sibling; i⁰ face puts vertices at ∞.
-            @test npatches(m) == npatches(mfin)
+            @test n_patches(m) == n_patches(mfin)
             @test m.Ne == mfin.Ne
             @test m.conn.neighbour == mfin.conn.neighbour
             @test any(isinf, m.vertex_coords)
@@ -703,7 +686,7 @@ using Test
             # Analytic maps round-trip on finite (interior) points — the
             # regression that the Shell-branch fix addresses. (Samples that
             # land on the i⁰ face give a non-finite point and are skipped.)
-            for p in 1:npatches(m)
+            for p in 1:n_patches(m)
                 pd = m.patch_desc[p]
                 for _ in 1:25
                     ξ = SVector{2, Float64}(rand(), rand())
@@ -726,7 +709,7 @@ using Test
         for m in (make_two_hole_disk_mesh(Float32, 1.0f0, 100.0f0, 10.0f0, 3),
                   make_two_hole_disk_mesh(Float32, 1.0f0, 100.0f0, 4.0f0, 3; mode = :touching),
                   make_two_hole_disk_mesh(Float64, 0.3, 37.0, 18.0, 4; A = 11.0, R_mid = 20.0))
-            @test npatches(m) ∈ (26, 28)
+            @test n_patches(m) ∈ (26, 28)
             T = eltype(m.vertex_coords)
             # Neighbour symmetry + positive orientation everywhere ⇒ the frozen
             # connectivity produced a sound, untangled mesh at this precision.
@@ -801,7 +784,7 @@ using Test
              26, 0.50, 6.0, 11.0),
         )
             @test m isa Mesh{2, Float64}
-            @test npatches(m) == npatch
+            @test n_patches(m) == npatch
             q = mesh_quality(m)
             @test q.n_inverted == 0                       # nothing tangled
             @test q.min_scaled_jacobian > sj              # orthogonal / non-degenerate

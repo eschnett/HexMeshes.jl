@@ -3,8 +3,8 @@
 # orientation, etc.).
 
 using HexMeshes
-using HexMeshes: Mesh, make_uniform_line_mesh, nv, npatches,
-                 element_vertices, element_point_and_jac, locate_point, invert_element_map,
+using HexMeshes: Mesh, make_uniform_line_mesh, n_vertices, n_patches,
+                 element_vertices, element_point_and_jac, locate_point,
                  locate_patch, locate_element_in_patch,
                  patch_to_global, global_to_patch,
                  interpolate_field,
@@ -26,7 +26,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
         @test size(m.conn.bdry)           == (2, 5)
         @test size(m.vertex_coords)  == (1, 6)
         @test size(m.vertex_idx)     == (2, 5)
-        @test nv(m) == 6
+        @test n_vertices(m) == 6
     end
 
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
@@ -37,7 +37,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
             @test m.vertex_idx[2, e] == m.vertex_idx[1, e+1]
         end
         # No duplication: Nv exactly Ne+1.
-        @test nv(m) == m.Ne + 1
+        @test n_vertices(m) == m.Ne + 1
     end
 
     @testset "orientation is trivially 0 (1D has no orientation group)" begin
@@ -105,24 +105,6 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
         @test J[1, 1] ≈ 2.3 - 0.5
     end
 
-    @testset "invert_element_map (deprecated): inverts linear_map exactly" begin
-        # The 1D `invert_element_map` is deprecated (`locate_point` now
-        # uses the analytic patch path). Smoke-tested here to confirm the
-        # function still behaves correctly while it's in the deprecation
-        # window. The depwarn fires once per session.
-        verts = (SVector{1, Float64}(0.5), SVector{1, Float64}(2.3))
-        for ξ_raw in (0.0, 0.3, 0.6, 1.0)
-            ξ_in = SVector{1, Float64}(ξ_raw)
-            p = linear_map(verts, ξ_in[1])
-            ξ_out, ok = invert_element_map(verts, p)
-            @test ok
-            @test ξ_out[1] ≈ ξ_in[1]
-        end
-        # Out-of-element point: ok = false.
-        _, ok = invert_element_map(verts, SVector{1, Float64}(5.0))
-        @test !ok
-    end
-
     @testset "locate_point: returns the element containing the point" begin
         m = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         # Element e covers [(e-1)/4, e/4].
@@ -136,7 +118,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
 
     @testset "make_uniform_line_mesh: patch_to_global ↔ global_to_patch round-trip" begin
         m = make_uniform_line_mesh(Float64, 5, -1.0, 2.0)
-        @test npatches(m) == 1
+        @test n_patches(m) == 1
         pd = m.patch_desc[1]
         # ξ → global → ξ
         for _ in 1:25

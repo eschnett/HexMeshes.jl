@@ -10,7 +10,7 @@ using HexMeshes: Mesh, PatchDesc, PatchCubic, PatchShell, FaceLink, SkeletonMesh
                  _skeleton_to_mesh, _face_overlaps, _axis_overlaps,
                  _orient_axes, _match_neighbour_vertex, _neigh_tangent_cell,
                  _neigh_tangent_vertex, _link_is_conforming,
-                 nv, n_mortar_faces, is_conforming, mortar_segments
+                 n_vertices, n_mortar_faces, is_conforming, mortar_segments
 using Test
 
 # ---- Exact-rational helpers over a MortarSegment ----------------------
@@ -58,12 +58,12 @@ function check_nonconforming_invariants(m::Mesh{D}) where {D}
         end
     end
 
-    # (c) Vertex bookkeeping: every id 1..nv is referenced, and no two
+    # (c) Vertex bookkeeping: every id 1..n_vertices is referenced, and no two
     #     distinct ids share a physical location (dedup neither missed a
     #     merge nor invented a duplicate).
-    @test Set(vec(m.vertex_idx)) == Set(1:nv(m))
-    coords = [Tuple(m.vertex_coords[:, v]) for v in 1:nv(m)]
-    @test length(unique(coords)) == nv(m)
+    @test Set(vec(m.vertex_idx)) == Set(1:n_vertices(m))
+    coords = [Tuple(m.vertex_coords[:, v]) for v in 1:n_vertices(m)]
+    @test length(unique(coords)) == n_vertices(m)
 
     # (d) Geometry: no inverted/degenerate elements.
     q = mesh_quality(m)
@@ -133,7 +133,7 @@ end
             @test !is_conforming(m)
             @test m.Ne == Mx * MyL + Mx * MyR
             g = gcd(MyL, MyR)
-            @test nv(m) == (Mx + 1) * (MyL + 1) + (Mx + 1) * (MyR + 1) - (g + 1)
+            @test n_vertices(m) == (Mx + 1) * (MyL + 1) + (Mx + 1) * (MyR + 1) - (g + 1)
             # non-conforming faces = element-faces on each side of the seam
             @test n_mortar_faces(m.mortar) == MyL + MyR
             q = check_nonconforming_invariants(m)
@@ -154,7 +154,7 @@ end
             @test n_mortar_faces(m.mortar) == ML^2 + MR^2
             # corner dedup: shared face coincidences = (g+1)^2 grid points
             g = gcd(ML, MR)
-            @test nv(m) == (Mx + 1) * (ML + 1)^2 + (Mx + 1) * (MR + 1)^2 - (g + 1)^2
+            @test n_vertices(m) == (Mx + 1) * (ML + 1)^2 + (Mx + 1) * (MR + 1)^2 - (g + 1)^2
             q = check_nonconforming_invariants(m)
             @test q.min_scaled_jacobian == 1.0
         end
@@ -205,7 +205,7 @@ end
         # The shared fraction-1/2 node of A and D is deduplicated: the
         # physical point (1, 1/2, 1) occurs exactly once.
         @test count(v -> Tuple(m4.vertex_coords[:, v]) == (1.0, 0.5, 1.0),
-                    1:nv(m4)) == 1
+                    1:n_vertices(m4)) == 1
     end
 
     # ---- Curved interface ------------------------------------------
@@ -229,7 +229,7 @@ end
         # Hanging nodes lie on the shared circle r = 2; corners dedup to a
         # single shared vertex each (inner 4 + outer 6 − 2 = 8 on the arc).
         on_arc = count(v -> isapprox(hypot(m.vertex_coords[:, v]...), 2.0;
-                                     atol = 1e-9), 1:nv(m))
+                                     atol = 1e-9), 1:n_vertices(m))
         @test on_arc == 8
     end
 

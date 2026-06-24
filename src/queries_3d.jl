@@ -2,9 +2,9 @@
     default_tol(::Type{T}) → T
 
 Default floating-point slack tolerance used by host-side queries
-(`locate_point`, `locate_patch`, `global_to_patch`, `invert_element_map`)
-to absorb roundoff at element / patch boundaries and to set Newton
-convergence targets. Returns `sqrt(eps(T))`:
+(`locate_point`, `locate_patch`, `global_to_patch`) to absorb roundoff
+at element / patch boundaries and to set Newton convergence targets.
+Returns `sqrt(eps(T))`:
 
 * `Float32`  ≈ `3.5e-4`
 * `Float64`  ≈ `1.5e-8`
@@ -45,12 +45,8 @@ only `Cubic` patches are expected to work with rational precision.
 #
 #   * `element_vertices(mesh, e)`   — 8 corner coords as SVectors.
 #   * `locate_point(mesh, p)`        — analytic patch+element location
-#                                      (O(npatches), no Newton, no
+#                                      (O(n_patches), no Newton, no
 #                                      brute-force scan).
-#   * `invert_element_map(verts, p)` — Newton inversion of the
-#                                      trilinear corner map. Kept for
-#                                      legacy callers; no longer used
-#                                      by `locate_point`.
 #   * `interpolate_field(mesh, xs, u, p)` — driver combining the two.
 
 """
@@ -70,37 +66,6 @@ tensor-product order.
 end
 
 """
-    invert_element_map(verts, p; tol, maxiter) → (ξ::SVector{3, T}, ok::Bool)
-
-Newton-iteration inverse of the trilinear corner map. Solves
-`trilinear_map(verts, ξ, η, ζ) = p`.
-
-**Deprecated.** No direct replacement: `locate_point` returns the
-analytic patch-parameter `ξ` (different semantics from the trilinear
-ξ this function recovers). If you specifically need the trilinear
-inverse, copy this function into your own code.
-"""
-function invert_element_map(verts::NTuple{8, SVector{3, T}}, p::SVector{3, T};
-                             tol = default_tol(T), maxiter::Int = 20) where {T}
-    Base.depwarn(
-        "`invert_element_map(verts, p)` (3D) is deprecated; for point→(element, ξ) " *
-        "use `locate_point(mesh, p)` which returns the analytic patch-parameter ξ. " *
-        "If you specifically need the trilinear inverse there is no direct replacement.",
-        :invert_element_map_3d)
-    ξ = SVector{3, T}(one(T)/2, one(T)/2, one(T)/2)
-    res_last = T(Inf)
-    for _ in 1:maxiter
-        x = trilinear_map(verts, ξ[1], ξ[2], ξ[3])
-        r = x - p
-        res_last = sqrt(r[1]^2 + r[2]^2 + r[3]^2)
-        res_last < tol && return ξ, true
-        J = trilinear_jacobian(verts, ξ[1], ξ[2], ξ[3])
-        ξ = ξ - (J \ r)
-    end
-    return ξ, res_last < sqrt(tol)
-end
-
-"""
     locate_point(mesh::Mesh{3, T}, p::SVector{3, T}; tol) → (element_index, ξ)
 
 Analytic point location: identify the patch containing `p` via
@@ -115,7 +80,7 @@ curvilinear elements this differs from the trilinear-map ξ, but is
 the correct coordinate to feed to Lagrange interpolation against
 GLL nodes laid out by `_patch_point_and_jac`.
 
-Cost: `O(npatches)` per call; no Newton iteration.
+Cost: `O(n_patches)` per call; no Newton iteration.
 """
 function locate_point(mesh::Mesh{3, T}, p::SVector{3, T};
                        tol = default_tol(T)) where {T}

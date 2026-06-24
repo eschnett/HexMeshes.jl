@@ -13,26 +13,6 @@
 # between the six patches is identical to the shell-layer topology of
 # `make_inflated_cube_mesh` — they reuse `_INFLATION_NEIGHBOUR`.
 
-# Map a BC `Symbol` to the corresponding `bdry` tag value:
-#   :dirichlet (outer face) → 1
-#   :dirichlet (inner face) → 2  — distinct from outer so kernels can
-#       later distinguish them; both fire the existing `1 ≤ tag ≤ 6`
-#       Dirichlet branch unchanged.
-#   :sommerfeld → 7
-#   :excision (alias :outflow) → 8
-@inline function _shell_bc_tag(bc::Symbol; outer::Bool)
-    if bc === :dirichlet
-        return outer ? Int8(1) : Int8(2)
-    elseif bc === :sommerfeld
-        return Int8(7)
-    elseif bc === :excision || bc === :outflow
-        return Int8(8)
-    else
-        error("make_shell_mesh: bc must be :dirichlet, " *
-              ":sommerfeld, :excision (or :outflow), got $(repr(bc))")
-    end
-end
-
 """
     make_shell_mesh(::Type{T}, R1, R2, M;
                             M_r = nothing,
@@ -96,8 +76,8 @@ function _shell_skeleton(::Type{T}, R1::Real, R2::Real, M::Int;
     @assert R1 > 0
     @assert R1 < R2
 
-    outer_tag = _shell_bc_tag(outer_bc; outer = true)
-    inner_tag = _shell_bc_tag(inner_bc; outer = false)
+    outer_tag = _bc_tag(outer_bc; outer = true)
+    inner_tag = _bc_tag(inner_bc; outer = false)
 
     R1v = T(R1)
     R2v = T(R2)

@@ -6,7 +6,7 @@
 # Stage 1 — caller assembles a `SkeletonMesh{D, T}` carrying
 #   * a list of patches as `Vector{PatchDesc{D, T}}`, and
 #   * an inter-patch face-connectivity table `Matrix{FaceLink}` of
-#     shape `(2D, npatches)` saying which patch face borders which
+#     shape `(2D, n_patches)` saying which patch face borders which
 #     (or is on the domain boundary).
 #   No floating-point coordinates appear at this stage; everything is
 #   combinatorial.
@@ -305,7 +305,7 @@ end
 
 # ----- Internal skeleton types ---------------------------------------
 
-# `FaceLink` describes one entry in a skeleton's `(2D, npatches)`
+# `FaceLink` describes one entry in a skeleton's `(2D, n_patches)`
 # face-connectivity table. Four flavours selected by `kind`:
 #   * `InteriorLink`  — neighbouring patch face at *equal* tangent
 #                        resolution; vertices on the seam are
@@ -355,6 +355,29 @@ periodic_link(np::Integer, nf::Integer, o::Integer) =
 nonconforming_link(np::Integer, nf::Integer, o::Integer) =
     FaceLink(NonConformingLink, Int(np), Int(nf), Int8(o), Int8(0))
 
+# Map a boundary-condition `Symbol` to its `bdry` tag value. Shared by every
+# shell / inflation / excision builder so the symbol→tag convention lives in
+# one place:
+#   :dirichlet (outer face) → 1
+#   :dirichlet (inner face) → 2  — distinct from outer so kernels can later
+#       distinguish them; both fire the existing `1 ≤ tag ≤ 6` Dirichlet branch.
+#   :sommerfeld → 7
+#   :excision (alias :outflow) → 8
+# `outer` selects the inner/outer Dirichlet tag; builders with only an outer
+# boundary (the inflated-* meshes) pass `outer = true`.
+@inline function _bc_tag(bc::Symbol; outer::Bool)
+    if bc === :dirichlet
+        return outer ? Int8(1) : Int8(2)
+    elseif bc === :sommerfeld
+        return Int8(7)
+    elseif bc === :excision || bc === :outflow
+        return Int8(8)
+    else
+        error("_bc_tag: bc must be :dirichlet, :sommerfeld, " *
+              ":excision (or :outflow); got $(repr(bc))")
+    end
+end
+
 """
     SkeletonMesh{D, T}
 
@@ -364,7 +387,7 @@ full `Mesh{D, T}`.
 """
 struct SkeletonMesh{D, T}
     patches :: Vector{PatchDesc{D, T}}
-    faces   :: Matrix{FaceLink}    # shape (2D, npatches)
+    faces   :: Matrix{FaceLink}    # shape (2D, n_patches)
 end
 
 # ----- Face / orientation helpers ------------------------------------
@@ -609,56 +632,79 @@ must be `2` or `3` (the 1D path is a direct builder in `builders_1d.jl`).
 
 No floating-point comparison is load-bearing.
 """
-function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
-    n_patches = length(skel.patches)
-    @assert size(skel.faces) == (2 * D, n_patches)
-    @assert D == 2 || D == 3
+# =====================================================================
+# `_skeleton_to_mesh` and its stages.
+#
+# The build runs as a sequence of single-purpose helpers sharing a
+# `_UnionFind` over the pre-dedup vertex ids:
+#
+#   1. `_patch_offsets`               — per-patch vertex/element offsets.
+#   2. `_unify_face_link_vertices!`   — dedup vertices shared across faces.
+#   3. `_unify_shared_edge_vertices!` — dedup hanging-edge nodes (D=3 NC).
+#   4. `_canonical_vertex_ids`        — dense 1..Nv ids for the uf roots.
+#   5. `_evaluate_vertex_coords`      — one coordinate per canonical id.
+#   6. `_nonconforming_overlaps`      — mortar segments per NC face.
+#   7. `_build_element_tables`        — per-element connectivity tables.
+# =====================================================================
 
-    # --- Per-patch vertex / element offsets --------------------------
-    vert_offs = Vector{Int}(undef, n_patches + 1)
-    elem_offs = Vector{Int}(undef, n_patches + 1)
+# Union-find with path-halving + union-by-rank over the ids `1:n`.
+struct _UnionFind
+    parent :: Vector{Int}
+    rank   :: Vector{Int}
+end
+_UnionFind(n::Integer) = _UnionFind(collect(1:n), zeros(Int, n))
+
+function _uf_find!(uf::_UnionFind, x::Int)
+    parent = uf.parent
+    while parent[x] != x
+        parent[x] = parent[parent[x]]
+        x = parent[x]
+    end
+    return x
+end
+
+function _uf_union!(uf::_UnionFind, x::Int, y::Int)
+    rx, ry = _uf_find!(uf, x), _uf_find!(uf, y)
+    rx == ry && return
+    rank = uf.rank
+    if     rank[rx] < rank[ry]; uf.parent[rx] = ry
+    elseif rank[rx] > rank[ry]; uf.parent[ry] = rx
+    else;                       uf.parent[ry] = rx; rank[rx] += 1
+    end
+    return
+end
+
+# --- Stage 1: per-patch vertex / element offsets (exclusive prefix sums).
+function _patch_offsets(skel::SkeletonMesh)
+    np = length(skel.patches)
+    vert_offs = Vector{Int}(undef, np + 1)
+    elem_offs = Vector{Int}(undef, np + 1)
     vert_offs[1] = 0
     elem_offs[1] = 0
-    for p in 1:n_patches
+    for p in 1:np
         d = dims(skel.patches[p])
         vert_offs[p + 1] = vert_offs[p] + prod(d .+ 1)
         elem_offs[p + 1] = elem_offs[p] + prod(d)
     end
-    Nv_pre = vert_offs[end]
-    Ne     = elem_offs[end]
+    return vert_offs, elem_offs
+end
 
-    # --- Union-find (path-compression + rank) ------------------------
-    parent = collect(1:Nv_pre)
-    rank   = zeros(Int, Nv_pre)
-    function uf_find(x)
-        while parent[x] != x
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        end
-        return x
-    end
-    function uf_union!(x, y)
-        rx, ry = uf_find(x), uf_find(y)
-        rx == ry && return
-        if     rank[rx] < rank[ry]; parent[rx] = ry
-        elseif rank[rx] > rank[ry]; parent[ry] = rx
-        else;                        parent[ry] = rx; rank[rx] += 1
-        end
-        return
-    end
-
-    # --- Walk every shared face link once. The `(p, f) < (p2, f2)`
-    # guard processes each pair exactly once even when the skeleton
-    # lists both halves (which it normally does, for symmetry).
-    #
-    # `InteriorLink` shares equal resolution: every seam vertex is
-    # deduplicated. `NonConformingLink` shares arbitrary p:q: only the
-    # vertices that coincide at common rational tangent fractions are
-    # deduplicated (`_match_neighbour_vertex`); the rest are hanging nodes
-    # that keep their own canonical id. For an equal-resolution
-    # `NonConformingLink` the latter reduces to the former.
+# --- Stage 2: walk every shared face link once and union its coincident
+# vertices into `uf`. The `(p, f) < (p2, f2)` guard processes each pair
+# exactly once even when the skeleton lists both halves (which it
+# normally does, for symmetry).
+#
+# `InteriorLink` shares equal resolution: every seam vertex is
+# deduplicated. `NonConformingLink` shares arbitrary p:q: only the
+# vertices that coincide at common rational tangent fractions are
+# deduplicated (`_match_neighbour_vertex`); the rest are hanging nodes
+# that keep their own canonical id. For an equal-resolution
+# `NonConformingLink` the latter reduces to the former.
+function _unify_face_link_vertices!(uf::_UnionFind, skel::SkeletonMesh{D, T},
+                                    vert_offs::Vector{Int}) where {D, T}
+    np = length(skel.patches)
     nfaces = 2 * D
-    for p in 1:n_patches, f in 1:nfaces
+    for p in 1:np, f in 1:nfaces
         link = skel.faces[f, p]
         (link.kind === InteriorLink || link.kind === NonConformingLink) || continue
         p2 = link.neigh_patch
@@ -673,8 +719,8 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
                 idx1 = _face_vert_to_idx(f, tangent, d)
                 tangent2 = _neigh_tangent_vertex(o, tangent, Mt_A)
                 idx2 = _face_vert_to_idx(f2, tangent2, d2)
-                uf_union!(_vid(p, idx1, d, vert_offs),
-                          _vid(p2, idx2, d2, vert_offs))
+                _uf_union!(uf, _vid(p, idx1, d, vert_offs),
+                               _vid(p2, idx2, d2, vert_offs))
             end
         else
             Mt_B = _face_tangent_dims(f2, d2)
@@ -683,81 +729,92 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
                 tangent2 === nothing && continue   # hanging node — no union
                 idx1 = _face_vert_to_idx(f, tangent, d)
                 idx2 = _face_vert_to_idx(f2, tangent2, d2)
-                uf_union!(_vid(p, idx1, d, vert_offs),
-                          _vid(p2, idx2, d2, vert_offs))
+                _uf_union!(uf, _vid(p, idx1, d, vert_offs),
+                               _vid(p2, idx2, d2, vert_offs))
             end
         end
     end
+    return uf
+end
 
-    # --- Shared-edge unification (D = 3 only) ------------------------
-    # A non-conforming face also subdivides the coarse edges on its
-    # boundary. Two patches can meet *only* along such an edge (sharing no
-    # face) — e.g. the four/three patches around an extraordinary edge —
-    # in which case the face-link union-find above never sees their
-    # coincident hanging-edge nodes and would give them distinct ids.
-    #
-    # Identify each shared patch edge by its two endpoints' *already
-    # deduplicated* canonical roots (corners always coincide via face
-    # links). Within one such edge, two interior vertices coincide iff
-    # they sit at the same exact rational position measured from the
-    # lower-rooted endpoint — an integer cross-multiply, no coordinates.
-    #
-    # Only needed when hanging nodes exist: in a conforming mesh diagonal
-    # patches are already unified transitively through shared faces, so a
-    # fully conforming build skips this pass entirely.
+# --- Stage 3: shared-edge unification (D = 3, non-conforming only).
+# A non-conforming face also subdivides the coarse edges on its
+# boundary. Two patches can meet *only* along such an edge (sharing no
+# face) — e.g. the four/three patches around an extraordinary edge —
+# in which case the face-link union-find above never sees their
+# coincident hanging-edge nodes and would give them distinct ids.
+#
+# Identify each shared patch edge by its two endpoints' *already
+# deduplicated* canonical roots (corners always coincide via face
+# links). Within one such edge, two interior vertices coincide iff
+# they sit at the same exact rational position measured from the
+# lower-rooted endpoint — an integer cross-multiply, no coordinates.
+#
+# Only needed when hanging nodes exist: in a conforming mesh diagonal
+# patches are already unified transitively through shared faces, so a
+# fully conforming build skips this pass entirely.
+function _unify_shared_edge_vertices!(uf::_UnionFind, skel::SkeletonMesh{D, T},
+                                      vert_offs::Vector{Int}) where {D, T}
     has_nonconforming = any(l -> l.kind === NonConformingLink, skel.faces)
-    if D == 3 && has_nonconforming
-        # endpoint-root pair → (reduced fraction-from-low) → representative vid
-        edge_groups = Dict{Tuple{Int, Int},
-                           Dict{Tuple{Int, Int}, Int}}()
-        for p in 1:n_patches
-            d = dims(skel.patches[p])
-            for ea in 1:3                      # axis the edge runs along
-                a1, a2 = ea == 1 ? (2, 3) : ea == 2 ? (1, 3) : (1, 2)
-                for hi1 in (false, true), hi2 in (false, true)
-                    f1 = hi1 ? d[a1] : 0
-                    f2 = hi2 ? d[a2] : 0
-                    M  = d[ea]
-                    edge_idx(k) = ntuple(a -> a == ea ? k :
-                                              (a == a1 ? f1 : f2), Val(3))
-                    v0 = uf_find(_vid(p, edge_idx(0), d, vert_offs))
-                    v1 = uf_find(_vid(p, edge_idx(M), d, vert_offs))
-                    v0 == v1 && continue       # degenerate (cannot happen)
-                    low_first = v0 < v1
-                    key = low_first ? (v0, v1) : (v1, v0)
-                    byfrac = get!(() -> Dict{Tuple{Int, Int}, Int}(),
-                                  edge_groups, key)
-                    for k in 0:M
-                        vid = _vid(p, edge_idx(k), d, vert_offs)
-                        num = low_first ? k : (M - k)
-                        g   = gcd(num, M)       # gcd(0, M) == M ⇒ (0, 1)
-                        frac = (num ÷ g, M ÷ g)
-                        rep = get(byfrac, frac, 0)
-                        rep == 0 ? (byfrac[frac] = vid) : uf_union!(rep, vid)
-                    end
+    (D == 3 && has_nonconforming) || return uf
+    np = length(skel.patches)
+    # endpoint-root pair → (reduced fraction-from-low) → representative vid
+    edge_groups = Dict{Tuple{Int, Int}, Dict{Tuple{Int, Int}, Int}}()
+    for p in 1:np
+        d = dims(skel.patches[p])
+        for ea in 1:3                      # axis the edge runs along
+            a1, a2 = ea == 1 ? (2, 3) : ea == 2 ? (1, 3) : (1, 2)
+            for hi1 in (false, true), hi2 in (false, true)
+                f1 = hi1 ? d[a1] : 0
+                f2 = hi2 ? d[a2] : 0
+                M  = d[ea]
+                edge_idx(k) = ntuple(a -> a == ea ? k :
+                                          (a == a1 ? f1 : f2), Val(3))
+                v0 = _uf_find!(uf, _vid(p, edge_idx(0), d, vert_offs))
+                v1 = _uf_find!(uf, _vid(p, edge_idx(M), d, vert_offs))
+                v0 == v1 && continue       # degenerate (cannot happen)
+                low_first = v0 < v1
+                key = low_first ? (v0, v1) : (v1, v0)
+                byfrac = get!(() -> Dict{Tuple{Int, Int}, Int}(),
+                              edge_groups, key)
+                for k in 0:M
+                    vid = _vid(p, edge_idx(k), d, vert_offs)
+                    num = low_first ? k : (M - k)
+                    g   = gcd(num, M)       # gcd(0, M) == M ⇒ (0, 1)
+                    frac = (num ÷ g, M ÷ g)
+                    rep = get(byfrac, frac, 0)
+                    rep == 0 ? (byfrac[frac] = vid) : _uf_union!(uf, rep, vid)
                 end
             end
         end
     end
+    return uf
+end
 
-    # --- Canonical dense ids -----------------------------------------
+# --- Stage 4: assign canonical dense ids `1..Nv` to the union-find roots.
+function _canonical_vertex_ids(uf::_UnionFind, Nv_pre::Int)
     Nv = 0
     canon = zeros(Int, Nv_pre)
     for x in 1:Nv_pre
-        if uf_find(x) == x
+        if _uf_find!(uf, x) == x
             Nv += 1
             canon[x] = Nv
         end
     end
     final = Vector{Int}(undef, Nv_pre)
     for x in 1:Nv_pre
-        final[x] = canon[uf_find(x)]
+        final[x] = canon[_uf_find!(uf, x)]
     end
+    return Nv, final
+end
 
-    # --- Coordinates (one evaluation per canonical id) ---------------
+# --- Stage 5: evaluate one coordinate per canonical id.
+function _evaluate_vertex_coords(skel::SkeletonMesh{D, T}, vert_offs::Vector{Int},
+                                 final::Vector{Int}, Nv::Int) where {D, T}
+    np = length(skel.patches)
     vertex_coords = Matrix{T}(undef, D, Nv)
     written = falses(Nv)
-    for p in 1:n_patches
+    for p in 1:np
         pd = skel.patches[p]
         d  = dims(pd)
         for vidx in _vertex_iter(d)
@@ -771,14 +828,19 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
         end
     end
     @assert all(written)
+    return vertex_coords
+end
 
-    # --- Non-conforming face overlaps (mortar) -----------------------
-    # Precompute, per genuinely non-conforming link `(p, f)`, the element-
-    # face overlaps bucketed by self tangent-cell. Equal-resolution
-    # `NonConformingLink`s are *not* recorded here — they take the dense
-    # conforming path below ("actually conforming" auto-detection).
+# --- Stage 6: precompute, per genuinely non-conforming link `(p, f)`, the
+# element-face overlaps bucketed by self tangent-cell. Equal-resolution
+# `NonConformingLink`s are *not* recorded here — they take the dense
+# conforming path in `_build_element_tables` ("actually conforming"
+# auto-detection).
+function _nonconforming_overlaps(skel::SkeletonMesh{D, T}) where {D, T}
+    np = length(skel.patches)
+    nfaces = 2 * D
     nc_overlaps = Dict{Tuple{Int, Int}, Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}}()
-    for p in 1:n_patches, f in 1:nfaces
+    for p in 1:np, f in 1:nfaces
         link = skel.faces[f, p]
         link.kind === NonConformingLink || continue
         d    = dims(skel.patches[p])
@@ -793,8 +855,21 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
         end
         nc_overlaps[(p, f)] = bucket
     end
+    return nc_overlaps
+end
 
-    # --- Per-element tables ------------------------------------------
+# --- Stage 7: populate the per-element connectivity / vertex / patch-
+# metadata tables. Returns them as a NamedTuple for the assembling
+# `_skeleton_to_mesh`.
+#
+# Mortar CSR accumulators: a non-conforming face gets `neighbour < 0`
+# holding `-row`, with row `r`'s segments at
+# `segments[rowptr[r] : rowptr[r+1]-1]`.
+function _build_element_tables(skel::SkeletonMesh{D, T}, vert_offs::Vector{Int},
+                               elem_offs::Vector{Int}, final::Vector{Int},
+                               Ne::Int, nc_overlaps) where {D, T}
+    np = length(skel.patches)
+    nfaces = 2 * D
     ncorners      = 2^D
     vertex_idx    = Matrix{Int}(undef, ncorners, Ne)
     neighbour     = zeros(Int32, nfaces, Ne)
@@ -805,16 +880,13 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
     patch_id  = Vector{Int32}(undef, Ne)
     patch_idx = Matrix{Int32}(undef, D, Ne)
 
-    # Mortar CSR accumulators: a non-conforming face gets `neighbour < 0`
-    # holding `-row`, with row `r`'s segments at
-    # `segments[rowptr[r] : rowptr[r+1]-1]`.
     mortar_segments = MortarSegment{D - 1}[]
     mortar_rowptr   = Int32[1]
 
     OPP = _opposite_face(Val(D))
     corners = _gmsh_corners(Val(D))
 
-    for p in 1:n_patches
+    for p in 1:np
         pd = skel.patches[p]
         d  = dims(pd)
         for cidx in _cell_iter(d)
@@ -890,11 +962,38 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
         end
     end
 
-    return Mesh{D, T}(Ne, neighbour, neighbour_face, orientation, bdry,
-                     vertex_coords, vertex_idx;
-                     patch_id              = patch_id,
-                     patch_idx             = patch_idx,
+    return (; vertex_idx, neighbour, neighbour_face, orientation, bdry,
+            patch_id, patch_idx, mortar_segments, mortar_rowptr)
+end
+
+function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
+    np = length(skel.patches)
+    @assert size(skel.faces) == (2 * D, np)
+    @assert D == 2 || D == 3
+
+    vert_offs, elem_offs = _patch_offsets(skel)
+    Nv_pre = vert_offs[end]
+    Ne     = elem_offs[end]
+
+    # Deduplicate vertices via union-find over the pre-dedup ids: first
+    # the vertices shared across interior / non-conforming faces, then
+    # (D = 3, non-conforming only) the hanging nodes shared along coarse
+    # edges that no single face link covers.
+    uf = _UnionFind(Nv_pre)
+    _unify_face_link_vertices!(uf, skel, vert_offs)
+    _unify_shared_edge_vertices!(uf, skel, vert_offs)
+
+    Nv, final = _canonical_vertex_ids(uf, Nv_pre)
+    vertex_coords = _evaluate_vertex_coords(skel, vert_offs, final, Nv)
+
+    nc_overlaps = _nonconforming_overlaps(skel)
+    t = _build_element_tables(skel, vert_offs, elem_offs, final, Ne, nc_overlaps)
+
+    return Mesh{D, T}(Ne, t.neighbour, t.neighbour_face, t.orientation, t.bdry,
+                     vertex_coords, t.vertex_idx;
+                     patch_id              = t.patch_id,
+                     patch_idx             = t.patch_idx,
                      patch_desc            = copy(skel.patches),
                      patch_element_offset  = elem_offs,
-                     mortar = MortarTable{D - 1}(mortar_rowptr, mortar_segments))
+                     mortar = MortarTable{D - 1}(t.mortar_rowptr, t.mortar_segments))
 end

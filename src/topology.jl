@@ -178,10 +178,10 @@ kernel-read connectivity arrays have concrete types `MI, MI8` (see below).
 * `patch_idx :: Matrix{Int32}` of shape `(D, Ne)` — 1-indexed
   position of each element inside its patch's structured grid.
   Host-only.
-* `patch_desc :: Vector{PatchDesc{D, T}}` of length `npatches` —
+* `patch_desc :: Vector{PatchDesc{D, T}}` of length `n_patches` —
   parametric geometry of each patch (`Cubic` / `Wedge` /
   `Inflation` / `Shell`). Host-only.
-* `patch_element_offset :: Vector{Int}` of length `npatches + 1` —
+* `patch_element_offset :: Vector{Int}` of length `n_patches + 1` —
   cumulative element offset per patch; element ids inside patch `p`
   occupy the range `(offset[p] + 1) : offset[p+1]`. Host-only.
 * `mortar :: MortarTable{D-1}` — non-conforming face overlaps, indexed
@@ -246,13 +246,13 @@ struct Mesh{D, T, MI, MI8, MT}
 end
 
 """
-    npatches(mesh::Mesh) → Int
+    n_patches(mesh::Mesh) → Int
 
 Number of patches in the mesh's `patch_desc` table. Returns `0` for
 meshes that haven't yet been populated with patch metadata
 (transition-period state).
 """
-@inline npatches(mesh::Mesh) = length(mesh.patch_desc)
+@inline n_patches(mesh::Mesh) = length(mesh.patch_desc)
 
 """
     is_conforming(mesh::Mesh) → Bool
@@ -284,11 +284,20 @@ end
 # deprecation warning and has been removed.
 
 """
-    nv(mesh::Mesh) → Int
+    n_vertices(mesh::Mesh) → Int
 
 Number of distinct mesh vertices.
 """
-nv(mesh::Mesh) = size(mesh.vertex_coords, 2)
+n_vertices(mesh::Mesh) = size(mesh.vertex_coords, 2)
+
+"""
+    n_elements(mesh::Mesh) → Int
+
+Total number of elements (cells) in the mesh, summed over all patches.
+Companion to [`n_vertices`](@ref) and [`n_patches`](@ref); the patch-level
+`n_elements(::PatchDesc)` method counts the cells of a single patch.
+"""
+@inline n_elements(mesh::Mesh) = mesh.Ne
 
 
 # Face-local coordinate transforms for `Mesh{D}`:

@@ -8,8 +8,8 @@
 
 using HexMeshes
 using HexMeshes: Mesh, PatchDesc, PatchKind, Cubic, Wedge, Inflation, Shell,
-                 make_uniform_hex_mesh, make_cubed_cube_mesh, make_inflated_cube_mesh, nv,
-                 npatches, locate_patch, global_to_patch, patch_to_global,
+                 make_uniform_hex_mesh, make_cubed_cube_mesh, make_inflated_cube_mesh, n_vertices,
+                 n_patches, locate_patch, global_to_patch, patch_to_global,
                  locate_element_in_patch, locate_point, element_point_and_jac
 using StaticArrays
 using LinearAlgebra: det, norm
@@ -28,15 +28,15 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test size(m.conn.bdry)          == (6, m.Ne)
         @test size(m.vertex_coords) == (3, (2+1)*(3+1)*(4+1))
         @test size(m.vertex_idx)    == (8, m.Ne)
-        @test nv(m) == (2+1)*(3+1)*(4+1)
+        @test n_vertices(m) == (2+1)*(3+1)*(4+1)
     end
 
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
         # For an `Mx × My × Mz` mesh, the total number of vertices is
         # (Mx+1)(My+1)(Mz+1), much less than 8·Ne — sharing must be exact.
         m = make_uniform_hex_mesh(Float64, 3, 3, 3, 0.0, 1.0)
-        @test nv(m) == 4 * 4 * 4
-        @test nv(m) < 8 * m.Ne                # i.e. real sharing happened
+        @test n_vertices(m) == 4 * 4 * 4
+        @test n_vertices(m) < 8 * m.Ne                # i.e. real sharing happened
 
         # Element 1 (mx=my=mz=1) shares its +x face (vertices 2,3,6,7 of
         # element 1) with element 2 (mx=2,my=1,mz=1), which on its −x face
@@ -171,7 +171,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test m.patch_desc[2].inflation.R1 == R1
         @test m.patch_desc[8].shell.R2    == R2
         @test m.Ne == 736
-        @test npatches(m) == 13
+        @test n_patches(m) == 13
 
         # Patch-kind classification by walking patch_id and reading
         # the active variant of each per-element PatchDesc.
@@ -326,7 +326,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         R1 = 0.3; R2 = 1.0; M = 4
         m = make_shell_mesh(T, R1, R2, M)
         @test m isa Mesh{3, T}
-        @test npatches(m) == 6
+        @test n_patches(m) == 6
         @test m.Ne == 6 * 4 * 16
         # Every patch is a Shell.
         @test all(pd.kind === Shell for pd in m.patch_desc)
@@ -481,7 +481,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         ms = make_shell_mesh(T, 1.0, 2.0, 2; M_r = 3, inner_bc = :dirichlet, outer_bc = :dirichlet)
         # Identical topology to the plain shell — only the geometry differs.
         @test mc.Ne == ms.Ne
-        @test nv(mc) == nv(ms)
+        @test n_vertices(mc) == n_vertices(ms)
         @test mc.conn.neighbour == ms.conn.neighbour
         @test mc.conn.orientation == ms.conn.orientation
         @test sort(unique(mc.conn.bdry)) == Int8[0, 1, 2]   # interior, i⁰ (1), inner (2)
@@ -516,7 +516,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         for m in (make_shell_mesh(T, 1.0, Inf, 2; M_r = 3),
                   make_inflated_cube_mesh(T, 0.1, 0.3, Inf, 2))
             @test any(isinf, m.vertex_coords)
-            for p in 1:npatches(m)
+            for p in 1:n_patches(m)
                 pd = m.patch_desc[p]
                 for _ in 1:25
                     ξ = SVector{3, T}(rand() * 0.9, rand(), rand())  # ξ[1] < 1 ⇒ finite r
@@ -543,7 +543,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
                                    A = 8.0, R_mid = 16.0,
                                    M_h = 2, M_b = 2, M_i = 2, M_s = 2, mode = mode)
             @test m isa Mesh{3, Float64}
-            @test npatches(m) == npat
+            @test n_patches(m) == npat
             @test m.Ne == length(m.patch_id)
             # Patch kinds: 12 hole Inflation, (12|10) TrilinearHex frustums,
             # 10 outer Inflation, 10 Shell.
@@ -551,7 +551,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
             kinds = [pd.kind for pd in m.patch_desc]
             @test kinds == [fill(Inflation, 12); fill(TrilinearHex, nfr);
                             fill(Inflation, 10); fill(Shell, 10)]
-            @test nv(m) < 8 * m.Ne
+            @test n_vertices(m) < 8 * m.Ne
 
             # Neighbour symmetry (D₄).
             for e in 1:m.Ne, f in 1:6
@@ -586,6 +586,36 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
+    @testset "make_two_hole_ball_mesh: production setups are well-conditioned" begin
+        # 3D analog of the 2D two-hole-disk quality test: the two canonical
+        # binary-excision configurations — well-separated holes (d = 10,
+        # :separated) and close holes (d = 4, :touching). min_scaled_jacobian
+        # (the orthogonality metric) is geometry-only and resolution-independent.
+        #
+        # Measured (M = 3, A = 8, R_mid = 16, M_h=M_b=M_i=M_s=2):
+        #   well-separated: min_sJ 0.161,  max_cond 10.43, max_asp 30.22
+        #   close:          min_sJ 0.4264, max_cond  4.21, max_asp  8.98
+        for (label, m, npat, sj, cond, asp) in (
+            ("well-separated (d=10)",
+             make_two_hole_ball_mesh(Float64, 1.0, 40.0, 10.0, 3;
+                                A = 8.0, R_mid = 16.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2),
+             44, 0.14, 12.0, 34.0),
+            ("close (d=4, touching)",
+             make_two_hole_ball_mesh(Float64, 1.0, 40.0, 4.0, 3;
+                                A = 8.0, R_mid = 16.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2,
+                                mode = :touching),
+             42, 0.38, 5.0, 10.5),
+        )
+            @test m isa Mesh{3, Float64}
+            @test n_patches(m) == npat
+            q = mesh_quality(m)
+            @test q.n_inverted == 0                       # nothing tangled
+            @test q.min_scaled_jacobian > sj              # orthogonal / non-degenerate
+            @test q.max_condition_number < cond           # bounded shape distortion
+            @test q.max_aspect_ratio < asp                # bounded anisotropy
+        end
+    end
+
     @testset "make_two_hole_ball_mesh: hole spheres, outer sphere, round-trip" begin
         R1 = 1.0; R2 = 40.0; d = 10.0; s = d / 2
         m = make_two_hole_ball_mesh(Float64, R1, R2, d, 3;
@@ -611,7 +641,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test n_in > 0 && n_out > 0
         @test maxr ≤ R2 + 1.0e-9
         # Round-trip over all patches (TrilinearHex Newton + off-centre reversed inflation).
-        for p in 1:npatches(m)
+        for p in 1:n_patches(m)
             pd = m.patch_desc[p]
             for _ in 1:10
                 ξ = SVector{3, Float64}(rand(), rand(), rand())
@@ -627,7 +657,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         # Compactified (R2 = Inf): i⁰ vertices at infinity; finite interior maps.
         mc = make_two_hole_ball_mesh(Float64, 1.0, Inf, 10.0, 3;
                                 A = 8.0, R_mid = 16.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2)
-        @test npatches(mc) == 44
+        @test n_patches(mc) == 44
         @test any(isinf, mc.vertex_coords)
         for e in 1:mc.Ne
             _, J = element_point_and_jac(mc, e, SVector(0.3, 0.4, 0.6))

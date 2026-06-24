@@ -124,7 +124,7 @@ the tangential resolution everywhere). Radial counts `M_h` (hole
 inflation), `M_b` (butterfly), `M_i` (outer inflation), `M_s` (shell)
 default from the hole-edge spacing `h = 2L/M`.
 
-Boundary tagging (via `_shell_bc_tag`): the two hole circles use
+Boundary tagging (via `_bc_tag`): the two hole circles use
 `inner_bc` (default `:excision` → `bdry = 8`), the outer circle uses
 `outer_bc` (default `:dirichlet` → `bdry = 1`).
 
@@ -168,8 +168,8 @@ function _two_hole_disk_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             outer_bc::Symbol = :dirichlet,
                             inner_bc::Symbol = :excision,
                             mode::Symbol = :separated) where {T}
-    outer_tag = _shell_bc_tag(outer_bc; outer = true)
-    inner_tag = _shell_bc_tag(inner_bc; outer = false)
+    outer_tag = _bc_tag(outer_bc; outer = true)
+    inner_tag = _bc_tag(inner_bc; outer = false)
     mode === :separated || mode === :touching ||
         error("make_two_hole_disk_mesh: mode must be :separated or :touching, " *
               "got $(repr(mode))")

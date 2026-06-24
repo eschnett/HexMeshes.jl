@@ -80,12 +80,7 @@ function _inflated_cube_skeleton(::Type{T}, L::Real, R1::Real, R2::Real, M::Int;
                                    M_i::Union{Nothing, Int}=nothing,
                                    M_s::Union{Nothing, Int}=nothing,
                                    outer_bc::Symbol = :dirichlet) where {T}
-    outer_bc_tag = outer_bc === :dirichlet ? Int8(1) :
-                   outer_bc === :sommerfeld ? Int8(7) :
-                   (outer_bc === :excision || outer_bc === :outflow) ? Int8(8) :
-                   error("_inflated_cube_skeleton: outer_bc must be " *
-                         ":dirichlet, :sommerfeld, or :excision " *
-                         "(alias :outflow); got $(repr(outer_bc))")
+    outer_bc_tag = _bc_tag(outer_bc; outer = true)
     @assert M ≥ 1
     @assert L > 0
     @assert L * sqrt(3) < R1 "inner sphere R1 must enclose the cube corner (L·√3)"

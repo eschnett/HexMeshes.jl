@@ -14,7 +14,7 @@
 # spacing is exactly constant `(R2 − R1) / M_r`. Tangential connectivity
 # between the four patches reuses `_INFLATION_NEIGHBOUR_2D` (the
 # shell-layer topology of `make_inflated_square_mesh`), and the
-# inner/outer boundary tagging reuses `_shell_bc_tag` (from
+# inner/outer boundary tagging reuses `_bc_tag` (from
 # `shell.jl`).
 
 """
@@ -65,8 +65,8 @@ function _annulus_skeleton(::Type{T}, R1::Real, R2::Real, M::Int;
     @assert R1 > 0
     @assert R1 < R2
 
-    outer_tag = _shell_bc_tag(outer_bc; outer = true)
-    inner_tag = _shell_bc_tag(inner_bc; outer = false)
+    outer_tag = _bc_tag(outer_bc; outer = true)
+    inner_tag = _bc_tag(inner_bc; outer = false)
 
     R1v = T(R1)
     R2v = T(R2)

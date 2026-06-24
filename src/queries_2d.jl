@@ -1,10 +1,8 @@
 # ----------------------------------------------------------------------
 # Host-side queries — 2D
 #
-# 2D analogs of `element_vertices`, `invert_element_map`, `locate_point`,
-# `interpolate_field`. `locate_point` uses the analytic patch path
-# (`O(npatches)`, no Newton); `invert_element_map` is kept for legacy
-# callers that explicitly want the bilinear-map inverse.
+# 2D analogs of `element_vertices`, `locate_point`, `interpolate_field`.
+# `locate_point` uses the analytic patch path (`O(n_patches)`, no Newton).
 
 """
     element_vertices(mesh::Mesh{2, T}, e) → NTuple{4, SVector{2, T}}
@@ -40,42 +38,6 @@ function element_point_and_jac(mesh::Mesh{2, T}, e::Integer, ξ::SVector{2, T}) 
     end
     idx = (Int(mesh.patch_idx[1, e]), Int(mesh.patch_idx[2, e]))
     return _patch_point_and_jac_2d(pd, idx, ξ[1], ξ[2])
-end
-
-"""
-    invert_element_map(verts::NTuple{4, SVector{2, T}}, p; tol, maxiter) → (ξ, ok)
-
-Newton inverse of the bilinear corner map.
-
-**Deprecated.** No direct replacement: `locate_point` returns the
-analytic patch-parameter `ξ` (different semantics from the bilinear ξ
-this function recovers).
-"""
-function invert_element_map(verts::NTuple{4, SVector{2, T}}, p::SVector{2, T};
-                            tol = default_tol(T), maxiter::Int = 20) where {T}
-    Base.depwarn(
-        "`invert_element_map(verts, p)` (2D) is deprecated; for point→(element, ξ) " *
-        "use `locate_point(mesh, p)` which returns the analytic patch-parameter ξ.",
-        :invert_element_map_2d)
-    ξ = SVector{2, T}(one(T) / 2, one(T) / 2)
-    res_last = T(Inf)
-    for _ in 1:maxiter
-        x = bilinear_map(verts, ξ[1], ξ[2])
-        r = x - p
-        res = sqrt(r[1]^2 + r[2]^2)
-        res < tol && break
-        J = bilinear_jacobian(verts, ξ[1], ξ[2])
-        Δξ = J \ r
-        ξ = ξ - Δξ
-        res_last = res
-    end
-    x_final = bilinear_map(verts, ξ[1], ξ[2])
-    r_final = x_final - p
-    res = sqrt(r_final[1]^2 + r_final[2]^2)
-    ok = res < tol &&
-         -tol ≤ ξ[1] ≤ one(T) + tol &&
-         -tol ≤ ξ[2] ≤ one(T) + tol
-    return ξ, ok
 end
 
 """

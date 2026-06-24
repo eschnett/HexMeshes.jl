@@ -198,8 +198,8 @@ function _two_hole_ball_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             outer_bc::Symbol = :dirichlet,
                             inner_bc::Symbol = :excision,
                             mode::Symbol = :separated) where {T}
-    outer_tag = _shell_bc_tag(outer_bc; outer = true)
-    inner_tag = _shell_bc_tag(inner_bc; outer = false)
+    outer_tag = _bc_tag(outer_bc; outer = true)
+    inner_tag = _bc_tag(inner_bc; outer = false)
     mode === :separated || mode === :touching ||
         error("make_two_hole_ball_mesh: mode must be :separated or :touching, got $(repr(mode))")
     touching = mode === :touching

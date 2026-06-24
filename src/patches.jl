@@ -2,7 +2,7 @@
 # Patch descriptors for multi-block hex/quad/line meshes.
 #
 # Every `Mesh{D, T}` carries a vector `patch_desc :: Vector{PatchDesc{D, T}}`
-# of length `npatches` describing the parametric geometry of each patch,
+# of length `n_patches` describing the parametric geometry of each patch,
 # plus per-element `patch_id` / `patch_idx` tables (in `Mesh{D, T}`) that
 # locate every element inside its patch's structured (Ma × Mb × Mc) grid.
 #

@@ -77,7 +77,7 @@ include("shell.jl")               # 3D `make_shell_mesh` (BH excision)
 # 3D pure geometric maps: `trilinear_shape`/`_dshape`/`_map`/`_jacobian`.
 include("geometry_3d.jl")
 # 3D host-side queries: `element_vertices`, `locate_point`,
-# `invert_element_map`, `lagrange_basis`, `tensor_interp`,
+# `lagrange_basis`, `tensor_interp`,
 # `interpolate_field`, plus the analytic patch ↔ global maps
 # (`patch_to_global`, `global_to_patch`, `locate_patch`,
 # `locate_element_in_patch`).
@@ -111,7 +111,7 @@ include("quality.jl")
 
 export
     # Topology
-    Mesh, MeshConnectivity, nv, npatches,
+    Mesh, MeshConnectivity, n_vertices, n_patches,
     # Non-conforming interfaces
     MortarSegment, MortarTable, n_mortar_faces, is_conforming, mortar_segments,
     # Patch-descriptor types + the dimension-neutral PatchKind enum.
@@ -124,10 +124,6 @@ export
     PatchBilinearQuad, PatchTrilinearHex,
     PatchDesc,
     dims, n_elements,
-    # Face-orientation group marker (`OrientationGroup{2}` = D₁,
-    # `OrientationGroup{3}` = D₄). Type-only; documents the dispatch
-    # structure of the internal `_neigh_*` orientation transforms.
-    OrientationGroup, n_orientations,
     # Public mesh constructors. Every constructor ends in `_mesh`; the
     # 2D / 3D analogs of each family share a stem (`*_square`/`*_cube`,
     # `annulus`/`shell`, `two_hole_disk`/`two_hole_ball`).
@@ -140,7 +136,7 @@ export
     # Non-conforming reference builders
     make_nonconforming_quad_mesh, make_nonconforming_hex_mesh,
     # Host-side queries
-    element_vertices, locate_point, invert_element_map, interpolate_field,
+    element_vertices, locate_point, interpolate_field,
     default_tol,
     # Mesh-quality diagnostics
     mesh_quality,

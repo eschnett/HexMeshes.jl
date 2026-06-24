@@ -33,31 +33,6 @@ function element_point_and_jac(mesh::Mesh{1, T}, e::Integer, ξ::SVector{1, T}) 
     return linear_map(verts, ξ[1]), linear_jacobian(verts, ξ[1])
 end
 
-"""
-    invert_element_map(verts::NTuple{2, SVector{1, T}}, p) → (ξ::SVector{1, T}, ok::Bool)
-
-Solve `linear_map(verts, ξ) = p` for the reference coordinate `ξ`. In
-1D this is just `(p − v₁) / (v₂ − v₁)`; `ok` is `true` iff `p` falls
-inside `[v₁, v₂]` (within `tol`).
-
-**Deprecated.** No direct replacement: `locate_point(mesh, p)` returns
-the analytic patch-parameter ξ (which for 1D `Cubic` patches happens to
-equal the trilinear ξ, so the answers coincide).
-"""
-function invert_element_map(verts::NTuple{2, SVector{1, T}}, p::SVector{1, T};
-                            tol = default_tol(T), maxiter::Int = 1) where {T}
-    Base.depwarn(
-        "`invert_element_map(verts, p)` (1D) is deprecated; for point→(element, ξ) " *
-        "use `locate_point(mesh, p)`.",
-        :invert_element_map_1d)
-    v1 = verts[1][1]
-    v2 = verts[2][1]
-    h  = v2 - v1
-    ξ  = (p[1] - v1) / h
-    ok = -tol ≤ ξ ≤ one(T) + tol
-    return SVector{1, T}(ξ), ok
-end
-
 # ----- Analytic patch ↔ global maps for 1D ---------------------------
 
 """
