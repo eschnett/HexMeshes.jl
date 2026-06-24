@@ -234,7 +234,7 @@ function _cubed_square_skeleton(::Type{T}, M::Int, L::Int, Rv::T) where {T}
                                                     Rv, o)))
     end
 
-    faces = Matrix{FaceLink}(undef, 4, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 4, length(patches))
 
     # ---- Inner square ↔ wedge interfaces. ----
     # Inner face `f` ↔ wedge whose direction matches that face,

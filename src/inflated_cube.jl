@@ -124,7 +124,7 @@ function _inflated_cube_skeleton(::Type{T}, L::Real, R1::Real, R2::Real, M::Int;
     end
     @assert length(patches) == 13
 
-    faces = Matrix{FaceLink}(undef, 6, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 6, length(patches))
 
     # ---- Cube ↔ inflation interfaces. ----
     # Inner cube face `f` connects to the inflation patch whose

@@ -344,16 +344,44 @@ struct FaceLink
     neigh_face   :: Int
     orientation  :: Int8
     boundary_tag :: Int8
+    # Sub-rectangles for *multi-neighbour* (split) faces. Each is one
+    # `(lo, hi, den)` per tangent axis (reduced integer fractions, `den>0`);
+    # an EMPTY vector means "the whole face". `self_rect` is the portion of
+    # THIS face the link covers; `nbr_rect` is the portion of the NEIGHBOUR
+    # face it maps onto (in the neighbour's tangent-axis order). Under the
+    # aligned full-to-sub rule at least one side is always full (empty).
+    # Ordinary single-neighbour links leave both empty.
+    self_rect    :: Vector{NTuple{3, Int}}
+    nbr_rect     :: Vector{NTuple{3, Int}}
 end
 
+# A face's connectivity is a *list* of `FaceLink`s (one per neighbour). The
+# `*_link` constructors build the common single-link list directly, so a
+# builder writes `faces[f, p] = interior_link(...)` unchanged. A face split
+# among several neighbours is assembled from `nonconforming_sublink` pieces:
+# `faces[f, p] = [nonconforming_sublink(...), nonconforming_sublink(...)]`.
 interior_link(np::Integer, nf::Integer, o::Integer) =
-    FaceLink(InteriorLink, Int(np), Int(nf), Int8(o), Int8(0))
+    [FaceLink(InteriorLink, Int(np), Int(nf), Int8(o), Int8(0),
+              NTuple{3, Int}[], NTuple{3, Int}[])]
 boundary_link(tag::Integer) =
-    FaceLink(BoundaryLink, 0, 0, Int8(0), Int8(tag))
+    [FaceLink(BoundaryLink, 0, 0, Int8(0), Int8(tag),
+              NTuple{3, Int}[], NTuple{3, Int}[])]
 periodic_link(np::Integer, nf::Integer, o::Integer) =
-    FaceLink(PeriodicLink, Int(np), Int(nf), Int8(o), Int8(0))
+    [FaceLink(PeriodicLink, Int(np), Int(nf), Int8(o), Int8(0),
+              NTuple{3, Int}[], NTuple{3, Int}[])]
 nonconforming_link(np::Integer, nf::Integer, o::Integer) =
-    FaceLink(NonConformingLink, Int(np), Int(nf), Int8(o), Int8(0))
+    [FaceLink(NonConformingLink, Int(np), Int(nf), Int8(o), Int8(0),
+              NTuple{3, Int}[], NTuple{3, Int}[])]
+
+# One sub-link of a face that touches several neighbours: it covers
+# `self_rect` of this face and maps onto `nbr_rect` of the neighbour face
+# (one `(lo, hi, den)` per tangent axis; an empty side means "whole face").
+# Returns a scalar `FaceLink`; collect several into the face's link list.
+nonconforming_sublink(np::Integer, nf::Integer, o::Integer;
+                      self_rect::Vector{NTuple{3, Int}} = NTuple{3, Int}[],
+                      nbr_rect::Vector{NTuple{3, Int}} = NTuple{3, Int}[]) =
+    FaceLink(NonConformingLink, Int(np), Int(nf), Int8(o), Int8(0),
+             self_rect, nbr_rect)
 
 # Map a boundary-condition `Symbol` to its `bdry` tag value. Shared by every
 # shell / inflation / excision builder so the symbol→tag convention lives in
@@ -387,7 +415,12 @@ full `Mesh{D, T}`.
 """
 struct SkeletonMesh{D, T}
     patches :: Vector{PatchDesc{D, T}}
-    faces   :: Matrix{FaceLink}    # shape (2D, n_patches)
+    # One *list* of links per `(face, patch)` slot, shape `(2D, n_patches)`.
+    # The common case is a single-element list (one neighbour / boundary /
+    # periodic link); a face split among several neighbour blocks holds one
+    # `nonconforming_sublink` per neighbour. An empty list is a face with no
+    # link (treated as unset).
+    faces   :: Matrix{Vector{FaceLink}}    # shape (2D, n_patches)
 end
 
 # ----- Face / orientation helpers ------------------------------------
@@ -704,8 +737,7 @@ function _unify_face_link_vertices!(uf::_UnionFind, skel::SkeletonMesh{D, T},
                                     vert_offs::Vector{Int}) where {D, T}
     np = length(skel.patches)
     nfaces = 2 * D
-    for p in 1:np, f in 1:nfaces
-        link = skel.faces[f, p]
+    for p in 1:np, f in 1:nfaces, link in skel.faces[f, p]
         (link.kind === InteriorLink || link.kind === NonConformingLink) || continue
         p2 = link.neigh_patch
         f2 = link.neigh_face
@@ -725,7 +757,8 @@ function _unify_face_link_vertices!(uf::_UnionFind, skel::SkeletonMesh{D, T},
         else
             Mt_B = _face_tangent_dims(f2, d2)
             for tangent in Iterators.product(ntuple(t -> 0:Mt_A[t], Val(D - 1))...)
-                tangent2 = _match_neighbour_vertex(tangent, Mt_A, Mt_B, o)
+                tangent2 = _match_neighbour_vertex_sub(tangent, Mt_A, Mt_B, o,
+                                                       link.self_rect, link.nbr_rect)
                 tangent2 === nothing && continue   # hanging node — no union
                 idx1 = _face_vert_to_idx(f, tangent, d)
                 idx2 = _face_vert_to_idx(f2, tangent2, d2)
@@ -755,7 +788,8 @@ end
 # fully conforming build skips this pass entirely.
 function _unify_shared_edge_vertices!(uf::_UnionFind, skel::SkeletonMesh{D, T},
                                       vert_offs::Vector{Int}) where {D, T}
-    has_nonconforming = any(l -> l.kind === NonConformingLink, skel.faces)
+    has_nonconforming = any(links -> any(l -> l.kind === NonConformingLink, links),
+                            skel.faces)
     (D == 3 && has_nonconforming) || return uf
     np = length(skel.patches)
     # endpoint-root pair → (reduced fraction-from-low) → representative vid
@@ -840,20 +874,30 @@ function _nonconforming_overlaps(skel::SkeletonMesh{D, T}) where {D, T}
     np = length(skel.patches)
     nfaces = 2 * D
     nc_overlaps = Dict{Tuple{Int, Int}, Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}}()
-    for p in 1:np, f in 1:nfaces
-        link = skel.faces[f, p]
+    for p in 1:np, f in 1:nfaces, link in skel.faces[f, p]
         link.kind === NonConformingLink || continue
-        d    = dims(skel.patches[p])
-        d2   = dims(skel.patches[link.neigh_patch])
-        Mt_A = _face_tangent_dims(f, d)
-        Mt_B = _face_tangent_dims(link.neigh_face, d2)
+        p2   = link.neigh_patch
+        f2   = link.neigh_face
         o    = Int(link.orientation)
-        _link_is_conforming(Mt_A, Mt_B, o) && continue
-        bucket = Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}()
-        for ov in _face_overlaps(Mt_A, Mt_B, o)
-            push!(get!(() -> NamedTuple[], bucket, ov.a_cell), ov)
+        d    = dims(skel.patches[p])
+        d2   = dims(skel.patches[p2])
+        Mt_A = _face_tangent_dims(f, d)
+        Mt_B = _face_tangent_dims(f2, d2)
+        # A full-face equal-resolution NonConformingLink is really
+        # conforming — leave it to the dense path. A sub-rect link always
+        # covers only part of the face, so it stays here even if the
+        # resolutions happen to match.
+        (_link_is_conforming(Mt_A, Mt_B, o) &&
+            isempty(link.self_rect) && isempty(link.nbr_rect)) && continue
+        # One coarse face may carry several sub-links (one per neighbour
+        # block); merge their overlaps into a single per-`(p,f)` bucket and
+        # tag each with its neighbour so the per-element fill can mix blocks.
+        bucket = get!(() -> Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}(),
+                      nc_overlaps, (p, f))
+        for ov in _face_overlaps_sub(Mt_A, Mt_B, o, link.self_rect, link.nbr_rect)
+            push!(get!(() -> NamedTuple[], bucket, ov.a_cell),
+                  (; ov..., nbr_patch = p2, nbr_face = f2, orient = o))
         end
-        nc_overlaps[(p, f)] = bucket
     end
     return nc_overlaps
 end
@@ -919,32 +963,31 @@ function _build_element_tables(skel::SkeletonMesh{D, T}, vert_offs::Vector{Int},
                     neighbour[f, e]      = _eid(p, nbr_cidx, d, elem_offs)
                     neighbour_face[f, e] = OPP[f]
                     orientation[f, e]    = Int8(0)
+                elseif haskey(nc_overlaps, (p, f))
+                    # Non-conforming face: emit one mortar segment per
+                    # overlapping neighbour element-face — possibly across
+                    # *several* neighbour blocks (each overlap carries its
+                    # own neighbour). Flag with `neighbour < 0` → CSR row.
+                    act = _face_cell_to_tangent(f, cidx)
+                    for ov in nc_overlaps[(p, f)][act]
+                        d2 = dims(skel.patches[ov.nbr_patch])
+                        cidx2 = _face_cell_to_idx(ov.nbr_face, ov.b_cell, d2)
+                        e2 = _eid(ov.nbr_patch, cidx2, d2, elem_offs)
+                        push!(mortar_segments, MortarSegment{D - 1}(
+                            Int32(e2), Int8(ov.nbr_face), Int8(ov.orient),
+                            Int32.(ov.a_lo), Int32.(ov.a_hi), Int32.(ov.den_a),
+                            Int32.(ov.b_lo), Int32.(ov.b_hi), Int32.(ov.den_b)))
+                    end
+                    push!(mortar_rowptr, Int32(length(mortar_segments) + 1))
+                    neighbour[f, e] = Int32(-(length(mortar_rowptr) - 1))
                 else
-                    link = skel.faces[f, p]
+                    # Single-link face: boundary, or the dense conforming
+                    # path (InteriorLink / PeriodicLink / equal-resolution
+                    # full-face NonConformingLink).
+                    link = skel.faces[f, p][1]
                     if link.kind === BoundaryLink
                         bdry[f, e] = link.boundary_tag
-                    elseif haskey(nc_overlaps, (p, f))
-                        # Non-conforming face: emit one mortar segment per
-                        # overlapping neighbour element-face; flag with
-                        # `neighbour < 0` pointing at the CSR row.
-                        p2 = link.neigh_patch
-                        f2 = link.neigh_face
-                        o  = Int(link.orientation)
-                        d2 = dims(skel.patches[p2])
-                        act = _face_cell_to_tangent(f, cidx)
-                        for ov in nc_overlaps[(p, f)][act]
-                            cidx2 = _face_cell_to_idx(f2, ov.b_cell, d2)
-                            e2 = _eid(p2, cidx2, d2, elem_offs)
-                            push!(mortar_segments, MortarSegment{D - 1}(
-                                Int32(e2), Int8(f2), Int8(o),
-                                Int32.(ov.a_lo), Int32.(ov.a_hi), Int32.(ov.den_a),
-                                Int32.(ov.b_lo), Int32.(ov.b_hi), Int32.(ov.den_b)))
-                        end
-                        push!(mortar_rowptr, Int32(length(mortar_segments) + 1))
-                        neighbour[f, e] = Int32(-(length(mortar_rowptr) - 1))
                     else
-                        # Dense conforming path: InteriorLink, PeriodicLink,
-                        # or an equal-resolution NonConformingLink.
                         p2 = link.neigh_patch
                         f2 = link.neigh_face
                         o  = Int(link.orientation)

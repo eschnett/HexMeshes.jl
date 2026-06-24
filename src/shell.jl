@@ -100,7 +100,7 @@ function _shell_skeleton(::Type{T}, R1::Real, R2::Real, M::Int;
         for dir in 1:6
     ]
 
-    faces = Matrix{FaceLink}(undef, 6, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 6, length(patches))
 
     # Shell tangential connectivity: each shell's face 1 (a = a_lo) is
     # the inner-radial boundary (= inner sphere); face 2 (a = a_hi) is

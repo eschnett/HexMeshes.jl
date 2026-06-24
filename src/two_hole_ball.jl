@@ -314,7 +314,7 @@ function _two_hole_ball_skeleton(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             mode::Symbol = :separated, kwargs...) where {T}
     patches, boundary, touching, (inner_tag, outer_tag) =
         _two_hole_ball_patches(T, R1, R2, d, M; mode, kwargs...)
-    faces = Matrix{FaceLink}(undef, 6, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 6, length(patches))
     for (p, f) in boundary
         faces[f, p] = boundary_link(f == 1 ? inner_tag : outer_tag)
     end

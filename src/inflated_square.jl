@@ -115,7 +115,7 @@ function _inflated_square_skeleton(::Type{T}, L::Real, R1::Real, R2::Real,
     end
     @assert length(patches) == 9
 
-    faces = Matrix{FaceLink}(undef, 4, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 4, length(patches))
 
     # ---- Square ↔ inflation interfaces. ----
     CUBE_FACE_TO_DIR        = (2, 1, 4, 3)

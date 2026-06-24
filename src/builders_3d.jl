@@ -33,7 +33,7 @@ function make_uniform_hex_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
                               (T(x0), T(x0), T(x0)),
                               (T(x1), T(x1), T(x1)))
     patch = PatchDesc(cubic)
-    faces = Matrix{FaceLink}(undef, 6, 1)
+    faces = Matrix{Vector{FaceLink}}(undef, 6, 1)
     for f in 1:6
         axis = (f + 1) >> 1                  # 1, 1, 2, 2, 3, 3
         opp  = isodd(f) ? f + 1 : f - 1      # face-axis opposite end
@@ -88,7 +88,7 @@ function make_warped_uniform_hex_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int,
                                   (T(x1), T(x1), T(x1)),
                                   T(A), warp_kind)
     patch = PatchDesc(wc)
-    faces = Matrix{FaceLink}(undef, 6, 1)
+    faces = Matrix{Vector{FaceLink}}(undef, 6, 1)
     for f in 1:6
         axis = (f + 1) >> 1
         opp  = isodd(f) ? f + 1 : f - 1
@@ -212,7 +212,7 @@ function _cubed_cube_skeleton(::Type{T}, M::Int, R::Real) where {T}
                                                     Rv, o)))
     end
 
-    faces = Matrix{FaceLink}(undef, 6, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 6, length(patches))
 
     # ---- Cube ↔ wedge interfaces. ----
     # Inner cube face `f` → wedge whose direction matches that face,

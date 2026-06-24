@@ -8,6 +8,7 @@ using HexMeshes
 using HexMeshes: Mesh, PatchDesc, PatchCubic, PatchShell, FaceLink, SkeletonMesh,
                  boundary_link, interior_link, nonconforming_link,
                  _skeleton_to_mesh, _face_overlaps, _axis_overlaps,
+                 _face_overlaps_sub, _match_neighbour_vertex_sub,
                  _orient_axes, _match_neighbour_vertex, _neigh_tangent_cell,
                  _neigh_tangent_vertex, _link_is_conforming,
                  n_vertices, n_mortar_faces, is_conforming, mortar_segments
@@ -172,7 +173,7 @@ end
         A = cub((1, 2, 1), (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
         B = cub((1, 3, 1), (1.0, 0.0, 0.0), (2.0, 1.0, 1.0))
         C = cub((1, 3, 1), (0.0, 0.0, 1.0), (1.0, 1.0, 2.0))
-        f3 = Matrix{FaceLink}(undef, 6, 3)
+        f3 = Matrix{Vector{FaceLink}}(undef, 6, 3)
         for q in 1:3, f in 1:6; f3[f, q] = boundary_link(f); end
         f3[2, 1] = nonconforming_link(2, 1, 0)   # A+x ↔ B−x
         f3[6, 1] = nonconforming_link(3, 5, 0)   # A+z ↔ C−z
@@ -189,7 +190,7 @@ end
         B4 = cub((1, 3, 1), (1.0, 0.0, 0.0), (2.0, 1.0, 1.0))
         C4 = cub((1, 3, 1), (0.0, 0.0, 1.0), (1.0, 1.0, 2.0))
         D4 = cub((1, 4, 1), (1.0, 0.0, 1.0), (2.0, 1.0, 2.0))
-        f4 = Matrix{FaceLink}(undef, 6, 4)
+        f4 = Matrix{Vector{FaceLink}}(undef, 6, 4)
         for q in 1:4, f in 1:6; f4[f, q] = boundary_link(f); end
         f4[2, 1] = nonconforming_link(2, 1, 0)   # A+x ↔ B−x
         f4[1, 2] = nonconforming_link(1, 2, 0)
@@ -219,7 +220,7 @@ end
                           0.0, 1.0, -1.0, 1.0, 0.0, 0.0, 1.0, 2.0))
         outer = PatchDesc(PatchShell{2, Float64}((2, 5), Int8(1),
                           0.0, 1.0, -1.0, 1.0, 0.0, 0.0, 2.0, 3.0))
-        faces = Matrix{FaceLink}(undef, 4, 2)
+        faces = Matrix{Vector{FaceLink}}(undef, 4, 2)
         for q in 1:2, f in 1:4; faces[f, q] = boundary_link(f); end
         faces[2, 1] = nonconforming_link(2, 1, 0)
         faces[1, 2] = nonconforming_link(1, 2, 0)
@@ -233,10 +234,66 @@ end
         @test on_arc == 8
     end
 
+    # ---- Sub-rect overlap math reduces to the full-face case -------
+    @testset "sub-rect reduction (full rect ≡ plain)" begin
+        norm_ovs(ovs) = sort([(ov.a_cell, ov.b_cell,
+            ntuple(t -> (ov.a_lo[t] // ov.den_a[t], ov.a_hi[t] // ov.den_a[t]),
+                   length(ov.den_a)),
+            ntuple(t -> (ov.b_lo[t] // ov.den_b[t], ov.b_hi[t] // ov.den_b[t]),
+                   length(ov.den_b))) for ov in ovs])
+        full = NTuple{3, Int}[]
+        for o in 0:1, MtA in 1:4, MtB in 1:4
+            @test norm_ovs(_face_overlaps_sub((MtA,), (MtB,), o, full, full)) ==
+                  norm_ovs(_face_overlaps((MtA,), (MtB,), o))
+            for k in 0:MtA
+                @test _match_neighbour_vertex_sub((k,), (MtA,), (MtB,), o, full, full) ==
+                      _match_neighbour_vertex((k,), (MtA,), (MtB,), o)
+            end
+        end
+        for o in 0:7, MtA1 in 1:3, MtA2 in 1:3, MtB1 in 1:3, MtB2 in 1:3
+            Mt_A = (MtA1, MtA2); Mt_B = (MtB1, MtB2)
+            @test norm_ovs(_face_overlaps_sub(Mt_A, Mt_B, o, full, full)) ==
+                  norm_ovs(_face_overlaps(Mt_A, Mt_B, o))
+        end
+    end
+
+    # ---- 2D coarse face split among several finer blocks -----------
+    @testset "make_split_quad_mesh" begin
+        for (MxA, MyA, Mr, MyB, MyC) in ((1, 2, 1, 2, 3), (2, 3, 2, 4, 5),
+                                         (1, 4, 1, 2, 2), (1, 1, 1, 3, 2))
+            m = make_split_quad_mesh(Float64, MxA, MyA, Mr, MyB, MyC)
+            @test !is_conforming(m)
+            @test m.Ne == MxA * MyA + Mr * MyB + Mr * MyC
+            # every element-face on the split seam (both sides) is a mortar
+            @test n_mortar_faces(m.mortar) == MyA + MyB + MyC
+            q = check_nonconforming_invariants(m)
+            @test q.min_scaled_jacobian == 1.0
+        end
+    end
+
+    # ---- 3D coarse face split among a 2×2 grid of finer blocks -----
+    # Exercises a face touching four neighbour blocks, hanging face/edge
+    # nodes, and the central x-edge where all four blocks meet (the
+    # diagonal pair share only that edge).
+    @testset "make_split_hex_mesh" begin
+        for (MxA, MyzA, Mr, Mf) in ((1, 2, 1, 2), (2, 3, 1, 2), (1, 2, 1, 3),
+                                    (1, 2, 2, 2), (1, 1, 3, 2))
+            m = make_split_hex_mesh(Float64, MxA, MyzA, Mr, Mf)
+            @test !is_conforming(m)
+            @test m.Ne == MxA * MyzA^2 + 4 * Mr * Mf^2
+            @test n_mortar_faces(m.mortar) == MyzA^2 + 4 * Mf^2
+            q = check_nonconforming_invariants(m)
+            @test q.min_scaled_jacobian == 1.0
+        end
+    end
+
     # ---- Precision robustness --------------------------------------
     @testset "Float32" begin
         m = make_nonconforming_quad_mesh(Float32, 1, 2, 3)
         @test !is_conforming(m)
         check_nonconforming_invariants(m)
+        m2 = make_split_quad_mesh(Float32, 1, 2, 1, 2, 3)
+        @test !is_conforming(m2)
+        check_nonconforming_invariants(m2)
     end
 end

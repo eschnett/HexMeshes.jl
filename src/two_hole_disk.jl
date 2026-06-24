@@ -293,7 +293,7 @@ function _two_hole_disk_skeleton(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
     # Boundaries explicit; interior from the frozen table for the mode (purely
     # combinatorial — no geometry / precision / R2 = Inf concerns). D₁ links are
     # self-inverse, so one table entry sets both half-links with the same `o`.
-    faces = Matrix{FaceLink}(undef, 4, length(patches))
+    faces = Matrix{Vector{FaceLink}}(undef, 4, length(patches))
     for (p, f) in boundary
         faces[f, p] = boundary_link(f == 1 ? inner_tag : outer_tag)
     end

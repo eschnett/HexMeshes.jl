@@ -174,3 +174,122 @@ end
     perm, _ = _orient_axes(o, Val(Dm1))
     all(ntuple(t -> Mt_A[t] == Mt_B[perm[t]], Val(Dm1)))
 end
+
+# ======================================================================
+# Sub-rectangle generalization: one block face touching SEVERAL neighbour
+# faces. Each (sub-)link covers a sub-interval `pa = [pa_lo, pa_hi]` of the
+# self axis and maps onto a sub-interval `pb = [pb_lo, pb_hi]` of the
+# neighbour axis (one side always full = `[0,1]` under the aligned
+# full-to-sub rule). The build-time math uses `Rational{Int}` — still exact
+# integers, no floating point — which keeps the affine sub-rect maps simple.
+# The `*_sub` functions reduce to their plain counterparts above when both
+# sub-rects are full (empty `rect` vectors); this is checked in the tests.
+# ======================================================================
+
+# Sub-interval [lo, hi] of axis `t` from a `rect` (empty ⇒ whole face).
+@inline _rect_axis(rect::Vector{NTuple{3, Int}}, t::Int) =
+    isempty(rect) ? (0 // 1, 1 // 1) :
+    (rect[t][1] // rect[t][3], rect[t][2] // rect[t][3])
+
+# A reduced rational `[lo, hi]` (each in `[0,1]`) → integer `(lo, hi, den)`
+# with a common denominator.
+@inline function _rat_pair_to_int(lo::Rational{Int}, hi::Rational{Int})
+    d = lcm(denominator(lo), denominator(hi))
+    return (numerator(lo) * (d ÷ denominator(lo)),
+            numerator(hi) * (d ÷ denominator(hi)), d)
+end
+
+# Per-axis overlaps when the neighbour's `MtB`-cell grid maps onto the
+# self sub-interval `pa` via the neighbour sub-interval `pb` (with `flip`).
+# Returns `(ac, bc, a_lo, a_hi, b_lo, b_hi)` with the element-local overlap
+# as `Rational`s in each cell's own `[0,1]`. Reduces to `_axis_overlaps`
+# when `pa = pb = [0,1]`, `flip = false`.
+function _axis_overlaps_sub(MtA::Int, MtB::Int,
+                            pa_lo::Rational{Int}, pa_hi::Rational{Int},
+                            pb_lo::Rational{Int}, pb_hi::Rational{Int},
+                            flip::Bool)
+    pa_len = pa_hi - pa_lo
+    pb_len = pb_hi - pb_lo
+    # affine maps between self (A) and neighbour (B) coordinates
+    mapBtoA(xB) = (s = (xB - pb_lo) / pb_len; pa_lo + (flip ? 1 - s : s) * pa_len)
+    mapAtoB(xA) = (s = (xA - pa_lo) / pa_len; pb_lo + (flip ? 1 - s : s) * pb_len)
+    R = Tuple{Int, Int, Rational{Int}, Rational{Int}, Rational{Int}, Rational{Int}}
+    out = R[]
+    for ac in 1:MtA, bc in 1:MtB
+        A_lo = (ac - 1) // MtA; A_hi = ac // MtA
+        Ac_lo = max(A_lo, pa_lo); Ac_hi = min(A_hi, pa_hi)
+        Ac_hi > Ac_lo || continue
+        B_lo = (bc - 1) // MtB; B_hi = bc // MtB
+        Bc_lo = max(B_lo, pb_lo); Bc_hi = min(B_hi, pb_hi)
+        Bc_hi > Bc_lo || continue
+        m1 = mapBtoA(Bc_lo); m2 = mapBtoA(Bc_hi)
+        mB_lo = min(m1, m2); mB_hi = max(m1, m2)
+        P_lo = max(Ac_lo, mB_lo); P_hi = min(Ac_hi, mB_hi)
+        P_hi > P_lo || continue
+        a_lo = (P_lo - A_lo) * MtA; a_hi = (P_hi - A_lo) * MtA
+        x1 = mapAtoB(P_lo); x2 = mapAtoB(P_hi)
+        b1 = (x1 - B_lo) * MtB; b2 = (x2 - B_lo) * MtB
+        b_lo = min(b1, b2); b_hi = max(b1, b2)
+        push!(out, (ac, bc, a_lo, a_hi, b_lo, b_hi))
+    end
+    return out
+end
+
+# Whole-face overlaps for a (sub-)link. Same NamedTuple shape as
+# `_face_overlaps`; reduces to it when `self_rect`/`nbr_rect` are empty.
+function _face_overlaps_sub(Mt_A::NTuple{Dm1, Int}, Mt_B::NTuple{Dm1, Int},
+                            o::Integer, self_rect::Vector{NTuple{3, Int}},
+                            nbr_rect::Vector{NTuple{3, Int}}) where {Dm1}
+    perm, flip = _orient_axes(o, Val(Dm1))
+    invp = _inv_perm(perm)
+    per_axis = ntuple(Val(Dm1)) do t
+        pal, pah = _rect_axis(self_rect, t)
+        pbl, pbh = _rect_axis(nbr_rect, perm[t])
+        _axis_overlaps_sub(Mt_A[t], Mt_B[perm[t]], pal, pah, pbl, pbh, flip[t])
+    end
+    out = NamedTuple[]
+    for combo in Iterators.product(per_axis...)
+        a_cell = ntuple(t -> combo[t][1], Val(Dm1))
+        aconv  = ntuple(t -> _rat_pair_to_int(combo[t][3], combo[t][4]), Val(Dm1))
+        a_lo   = ntuple(t -> aconv[t][1], Val(Dm1))
+        a_hi   = ntuple(t -> aconv[t][2], Val(Dm1))
+        den_a  = ntuple(t -> aconv[t][3], Val(Dm1))
+        # neighbour side, reindexed to B's tangent-axis order (flip is
+        # already baked into the b-local values by `_axis_overlaps_sub`).
+        b_cell = ntuple(j -> combo[invp[j]][2], Val(Dm1))
+        bconv  = ntuple(j -> _rat_pair_to_int(combo[invp[j]][5], combo[invp[j]][6]),
+                        Val(Dm1))
+        b_lo   = ntuple(j -> bconv[j][1], Val(Dm1))
+        b_hi   = ntuple(j -> bconv[j][2], Val(Dm1))
+        den_b  = ntuple(j -> bconv[j][3], Val(Dm1))
+        push!(out, (a_cell = a_cell, b_cell = b_cell,
+                    a_lo = a_lo, a_hi = a_hi, den_a = den_a,
+                    b_lo = b_lo, b_hi = b_hi, den_b = den_b))
+    end
+    return out
+end
+
+# Hanging-node match for a (sub-)link: the self vertex `k` coincides with a
+# neighbour grid vertex iff it lies in the self sub-rect and maps to an
+# integer neighbour grid position. Reduces to `_match_neighbour_vertex`
+# when both rects are full.
+function _match_neighbour_vertex_sub(k::NTuple{Dm1, Int}, Mt_A::NTuple{Dm1, Int},
+                                     Mt_B::NTuple{Dm1, Int}, o::Integer,
+                                     self_rect::Vector{NTuple{3, Int}},
+                                     nbr_rect::Vector{NTuple{3, Int}}) where {Dm1}
+    perm, flip = _orient_axes(o, Val(Dm1))
+    invp = _inv_perm(perm)
+    jvals = ntuple(Val(Dm1)) do t
+        pal, pah = _rect_axis(self_rect, t)
+        pbl, pbh = _rect_axis(nbr_rect, perm[t])
+        xA = k[t] // Mt_A[t]
+        (pal <= xA <= pah) || return -1
+        s  = (xA - pal) / (pah - pal)
+        xB = pbl + (flip[t] ? 1 - s : s) * (pbh - pbl)
+        j  = xB * Mt_B[perm[t]]
+        (denominator(j) == 1 && 0 <= numerator(j) <= Mt_B[perm[t]]) ?
+            numerator(j) : -1
+    end
+    any(==(-1), jvals) && return nothing
+    return ntuple(j -> jvals[invp[j]], Val(Dm1))
+end

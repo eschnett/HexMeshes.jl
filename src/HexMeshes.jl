@@ -135,6 +135,7 @@ export
     make_shell_mesh,
     # Non-conforming reference builders
     make_nonconforming_quad_mesh, make_nonconforming_hex_mesh,
+    make_split_quad_mesh, make_split_hex_mesh,
     # Host-side queries
     element_vertices, locate_point, interpolate_field,
     default_tol,
