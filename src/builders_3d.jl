@@ -1,7 +1,7 @@
 """
-    make_uniform_hex(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
+    make_uniform_hex_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
                      periodic = (false, false, false)) → Mesh{3, T}
-    make_uniform_hex(::Type{T}, M::Int, x0, x1; periodic = false) → Mesh{3, T}
+    make_uniform_hex_mesh(::Type{T}, M::Int, x0, x1; periodic = false) → Mesh{3, T}
 
 Uniform 3D mesh of axis-aligned hexahedral elements on the cube
 `[x0, x1]³`, with `Mx · My · Mz` (or `M³` for the equal-count
@@ -24,7 +24,7 @@ Element ordering is column-major over `(mx, my, mz)`:
 
 `orientation` is identically zero (axis-aligned, single patch).
 """
-function make_uniform_hex(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
+function make_uniform_hex_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
                             periodic = (false, false, false)) where {T}
     @assert Mx ≥ 1 && My ≥ 1 && Mz ≥ 1
     per = periodic isa Bool ? (periodic, periodic, periodic) : periodic
@@ -48,14 +48,14 @@ function make_uniform_hex(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1;
 end
 
 # Cubic convenience: equal element count in each direction.
-make_uniform_hex(::Type{T}, M::Int, x0, x1; periodic = false) where {T} =
-    make_uniform_hex(T, M, M, M, x0, x1; periodic = periodic)
+make_uniform_hex_mesh(::Type{T}, M::Int, x0, x1; periodic = false) where {T} =
+    make_uniform_hex_mesh(T, M, M, M, x0, x1; periodic = periodic)
 
 """
-    make_warped_uniform_hex(::Type{T}, Mx, My, Mz, x0, x1, A;
+    make_warped_uniform_hex_mesh(::Type{T}, Mx, My, Mz, x0, x1, A;
                               periodic = (false, false, false),
                               warp_kind::Symbol = :diagonal) → Mesh{3, T}
-    make_warped_uniform_hex(::Type{T}, M, x0, x1, A;
+    make_warped_uniform_hex_mesh(::Type{T}, M, x0, x1, A;
                               periodic = false, warp_kind = :diagonal) → Mesh{3, T}
 
 Uniform 3D hex mesh on `[x0, x1]³` with a sinusoidal coordinate
@@ -68,14 +68,14 @@ The `warp_kind` parameter is `:diagonal` (independent sinusoidal
 stretch per axis, diagonal `J`) or `:coupled` (cross-coupled axes,
 full 3×3 `J`).
 
-`A = 0` collapses to the standard `make_uniform_hex` map (the warp
+`A = 0` collapses to the standard `make_uniform_hex_mesh` map (the warp
 vanishes) — useful as a regression cross-check.
 
 Element ordering, face tag conventions, and `periodic` semantics all
-match `make_uniform_hex`. `orientation ≡ 0` (axis-aligned single
+match `make_uniform_hex_mesh`. `orientation ≡ 0` (axis-aligned single
 patch).
 """
-function make_warped_uniform_hex(::Type{T}, Mx::Int, My::Int, Mz::Int,
+function make_warped_uniform_hex_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int,
                                    x0, x1, A;
                                    periodic = (false, false, false),
                                    warp_kind::Symbol = :diagonal) where {T}
@@ -102,17 +102,11 @@ function make_warped_uniform_hex(::Type{T}, Mx::Int, My::Int, Mz::Int,
     return _skeleton_to_mesh(skel)
 end
 
-make_warped_uniform_hex(::Type{T}, M::Int, x0, x1, A;
+make_warped_uniform_hex_mesh(::Type{T}, M::Int, x0, x1, A;
                           periodic = false,
                           warp_kind::Symbol = :diagonal) where {T} =
-    make_warped_uniform_hex(T, M, M, M, x0, x1, A;
+    make_warped_uniform_hex_mesh(T, M, M, M, x0, x1, A;
                               periodic = periodic, warp_kind = warp_kind)
-
-# Deprecated aliases. New code should call `make_uniform_hex`.
-Base.@deprecate make_cubical_mesh(::Type{T}, Mx::Int, My::Int, Mz::Int, x0, x1) where {T} (
-    make_uniform_hex(T, Mx, My, Mz, x0, x1))
-Base.@deprecate make_cubical_mesh(::Type{T}, M::Int, x0, x1) where {T} (
-    make_uniform_hex(T, M, x0, x1))
 
 """
     make_cubed_cube_mesh(::Type{T}, M::Int, R::Real) → Mesh{3, T}

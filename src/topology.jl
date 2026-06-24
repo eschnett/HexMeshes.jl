@@ -34,28 +34,31 @@
 # The 2D ordering omits the `±z` axis (corners 1..4 above); the 1D
 # ordering keeps only `1: (−x)` and `2: (+x)`.
 
-# `MeshConnectivity{D, MI, MI8}` bundles only what the kernel reads
-# from a mesh: the four connectivity matrices, indexed by
-# `(face, element)` with `face ∈ 1..2D`. Whoever launches the kernel
-# sees this as one bitstype-friendly argument, so GPU adaptation can
-# replace its arrays with `MtlDeviceMatrix` (etc.) in one shot.
-# `Mesh{D, T}` (below) embeds a `MeshConnectivity{D, ...}` plus the
-# host-only vertex and patch metadata that the kernel never touches.
-#
-# The `neighbour` matrix is *sign-encoded* to carry the three possible
-# states of a face in one GPU-friendly array — a single `> 0` test
-# selects the conforming fast path:
-#
-#   * `neighbour[f, e] > 0` — conforming interior face. The value is the
-#       neighbour element id; `neighbour_face[f, e]` / `orientation[f, e]`
-#       are valid; `bdry[f, e] == 0`.
-#   * `neighbour[f, e] == 0` — domain boundary. The boundary tag is in
-#       `bdry[f, e]`; `neighbour_face` / `orientation` are unused.
-#   * `neighbour[f, e] < 0` — non-conforming face. `-neighbour[f, e]` is
-#       the 1-based row into the host-side `MortarTable` (`mesh.mortar`)
-#       whose CSR segments tile this face with its several differently-
-#       sized neighbours; `bdry[f, e] == 0`. The kernel never dereferences
-#       this — non-conforming coupling lives on the CPU for now.
+"""
+    MeshConnectivity{D, MI, MI8}
+
+Bundles only what the kernel reads from a mesh: the four connectivity
+matrices, indexed by `(face, element)` with `face ∈ 1..2D`. Whoever
+launches the kernel sees this as one bitstype-friendly argument, so GPU
+adaptation can replace its arrays with `MtlDeviceMatrix` (etc.) in one
+shot. [`Mesh{D, T}`](@ref Mesh) embeds a `MeshConnectivity{D, ...}` plus
+the host-only vertex and patch metadata that the kernel never touches.
+
+The `neighbour` matrix is *sign-encoded* to carry the three possible
+states of a face in one GPU-friendly array — a single `> 0` test selects
+the conforming fast path:
+
+* `neighbour[f, e] > 0` — conforming interior face. The value is the
+  neighbour element id; `neighbour_face[f, e]` / `orientation[f, e]` are
+  valid; `bdry[f, e] == 0`.
+* `neighbour[f, e] == 0` — domain boundary. The boundary tag is in
+  `bdry[f, e]`; `neighbour_face` / `orientation` are unused.
+* `neighbour[f, e] < 0` — non-conforming face. `-neighbour[f, e]` is the
+  1-based row into the host-side [`MortarTable`](@ref) (`mesh.mortar`)
+  whose CSR segments tile this face with its several differently-sized
+  neighbours; `bdry[f, e] == 0`. The kernel never dereferences this —
+  non-conforming coupling lives on the CPU for now.
+"""
 struct MeshConnectivity{D, MI, MI8}
     neighbour      :: MI    # (2D, Ne)  >0 elem id; 0 boundary; <0 → mortar row
     neighbour_face :: MI8   # (2D, Ne)  valid when neighbour > 0
@@ -274,13 +277,6 @@ Return (a view of) the [`MortarSegment`](@ref)s tiling non-conforming face
     rp = mesh.mortar.rowptr
     return @view mesh.mortar.segments[rp[r]:(rp[r + 1] - 1)]
 end
-
-# Convenience aliases for the three supported dimensions. **Deprecated**
-# — new code should prefer `Mesh{1}` / `Mesh{2}` / `Mesh{3}` directly.
-# Each access emits a `depwarn` once per session.
-Base.@deprecate_binding LineMesh Mesh{1} true
-Base.@deprecate_binding QuadMesh Mesh{2} true
-Base.@deprecate_binding HexMesh  Mesh{3} true
 
 # Mesh has no `getproperty` forwarder; the kernel-read fields live on
 # `mesh.conn.{neighbour, neighbour_face, orientation, bdry}` and must

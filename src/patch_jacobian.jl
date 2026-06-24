@@ -142,7 +142,7 @@ end
 # Differentiated by hand so we don't drag ForwardDiff in here. Shared
 # by `_ppj_warped_cubic_3d` (which composes it with the constant affine
 # element sub-range) and by the Newton inversion in `global_to_patch`'s
-# WarpedCubic branch (queries.jl).
+# WarpedCubic branch (queries_3d.jl).
 @inline function _warp_point_and_jac(wc::PatchWarpedCubic{3, T},
                                        q::SVector{3, T}) where {T}
     # Warp: x = q + A · sin(2π (q − x_lo) / L) · [cos(…) for coupled].

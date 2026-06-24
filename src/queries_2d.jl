@@ -192,7 +192,7 @@ end
 
 # Newton inverse of the bilinear corner map (the map is bilinear, not
 # affine, so there is no closed form). Seeds from the patch centre; the
-# straight-sided quads of `make_two_hole_mesh` are convex, so Newton
+# straight-sided quads of `make_two_hole_disk_mesh` are convex, so Newton
 # converges in a handful of steps. Returns `_outside_xi(Val(2), T)` if
 # `p` is outside the patch by more than `tol`.
 function _invert_bilinear_quad(q::PatchBilinearQuad{2, T}, p::SVector{2, T};
@@ -274,12 +274,6 @@ function patch_to_global(pd::PatchDesc{2, T}, ξ::SVector{2, T}) where {T}
     end
 end
 
-# Mesh-level convenience overload. **Deprecated** — pass the PatchDesc
-# directly via `mesh.patch_desc[patch_index]`.
-Base.@deprecate patch_to_global(mesh::Mesh{2, T}, patch_index::Integer,
-                                  ξ::SVector{2, T}) where {T} (
-    patch_to_global(mesh.patch_desc[patch_index], ξ))
-
 """
     global_to_patch(pd::PatchDesc{2, T}, p::SVector{2, T}; tol)
         → SVector{2, T}
@@ -355,13 +349,6 @@ function global_to_patch(pd::PatchDesc{2, T}, p::SVector{2, T};
         error("global_to_patch: unsupported 2D patch kind $k")
     end
 end
-
-# Mesh-level convenience overload. **Deprecated** — pass the PatchDesc
-# directly via `mesh.patch_desc[patch_index]`.
-Base.@deprecate global_to_patch(mesh::Mesh{2, T}, patch_index::Integer,
-                                  p::SVector{2, T};
-                                  tol = default_tol(T)) where {T} (
-    global_to_patch(mesh.patch_desc[patch_index], p; tol))
 
 """
     locate_patch(mesh::Mesh{2, T}, p::SVector{2, T}; tol) → Int

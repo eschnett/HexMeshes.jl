@@ -7,7 +7,7 @@
 # and the `(1, Nv)` / `(2, Ne)` vertex tables.
 
 """
-    make_uniform_line(::Type{T}, M::Int, x0, x1; periodic = false) → Mesh{1, T}
+    make_uniform_line_mesh(::Type{T}, M::Int, x0, x1; periodic = false) → Mesh{1, T}
 
 Uniform 1D mesh of `M` line elements on the interval `[x0, x1]`.
 Element `e ∈ 1..M` runs from `x = x0 + (e-1)·h` to `x = x0 + e·h`,
@@ -28,7 +28,7 @@ If `periodic = true`, the two outer faces are wired into a ring
 (`bdry == 0`, neighbour wraps around modulo `M`); the endpoint
 vertices remain distinct in `vertex_coords`.
 """
-function make_uniform_line(::Type{T}, M::Int, x0, x1; periodic::Bool = false) where {T}
+function make_uniform_line_mesh(::Type{T}, M::Int, x0, x1; periodic::Bool = false) where {T}
     @assert M ≥ 1
     Ne = M
     Nv = M + 1
@@ -100,7 +100,3 @@ function make_uniform_line(::Type{T}, M::Int, x0, x1; periodic::Bool = false) wh
                        patch_desc            = patch_desc,
                        patch_element_offset  = patch_element_offset)
 end
-
-# Deprecated alias. New code should call `make_uniform_line`.
-Base.@deprecate make_line_mesh(::Type{T}, M::Int, x0, x1) where {T} (
-    make_uniform_line(T, M, x0, x1))

@@ -42,14 +42,14 @@ using Test
 
     @testset "element_point_and_jac vs finite differences ($name)" for
             (name, mesh) in
-            (("uniform", make_uniform_hex(T, 2, 2, 2, T(0), T(1))),
-             ("radial shell", make_radial_shell_mesh(T, T(1), T(2), 2;
+            (("uniform", make_uniform_hex_mesh(T, 2, 2, 2, T(0), T(1))),
+             ("radial shell", make_shell_mesh(T, T(1), T(2), 2;
                                                      M_r = 2)),
              ("cubed cube", make_cubed_cube_mesh(T, 2, T(0.4))),
-             ("warped diagonal", make_warped_uniform_hex(T, 2, T(0), T(1),
+             ("warped diagonal", make_warped_uniform_hex_mesh(T, 2, T(0), T(1),
                                                          T(0.05);
                                                          periodic = true)),
-             ("warped coupled", make_warped_uniform_hex(T, 2, T(0), T(1),
+             ("warped coupled", make_warped_uniform_hex_mesh(T, 2, T(0), T(1),
                                                         T(0.05);
                                                         periodic = true,
                                                         warp_kind = :coupled)))

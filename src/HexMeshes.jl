@@ -3,20 +3,29 @@
 
 Topology, parametric geometry, and host-side queries for conforming
 tensor-product (line / quad / hex) meshes in `D = 1, 2, 3` spatial
-dimensions. The core type is `Mesh{D, T}`; convenience aliases
-`LineMesh = Mesh{1}`, `QuadMesh = Mesh{2}`, `HexMesh = Mesh{3}` are
-provided (transitional; new code should prefer `Mesh{D}` directly).
+dimensions. The core type is `Mesh{D, T}`.
 
 Decoupled from any particular element / quadrature / operator type —
 those live in downstream packages.
 
 # Mesh families
 
-| Family    | 1D                  | 2D                               | 3D                                                   |
-|-----------|---------------------|----------------------------------|------------------------------------------------------|
-| Uniform   | `make_uniform_line` | `make_uniform_quad`              | `make_uniform_hex`                                   |
-| Cubed     | n/a                 | `make_cubed_square_mesh`         | `make_cubed_cube_mesh`                               |
-| Inflated  | n/a                 | `make_inflated_square_mesh(...)` | `make_inflated_cube_mesh(...; outer_bc=:dirichlet)`  |
+| Family          | 1D                       | 2D                             | 3D                            |
+|-----------------|--------------------------|--------------------------------|-------------------------------|
+| Uniform         | `make_uniform_line_mesh` | `make_uniform_quad_mesh`       | `make_uniform_hex_mesh`       |
+| Warped uniform  | n/a                      | n/a                            | `make_warped_uniform_hex_mesh`|
+| Cubed           | n/a                      | `make_cubed_square_mesh`       | `make_cubed_cube_mesh`        |
+| Inflated        | n/a                      | `make_inflated_square_mesh`    | `make_inflated_cube_mesh`     |
+| Shell           | n/a                      | `make_annulus_mesh`            | `make_shell_mesh`             |
+| Binary excision | n/a                      | `make_two_hole_disk_mesh`      | `make_two_hole_ball_mesh`     |
+| Non-conforming  | n/a                      | `make_nonconforming_quad_mesh` | `make_nonconforming_hex_mesh` |
+
+The round `inflated_*` meshes are the *cubed sphere* (a.k.a. the
+*O-grid* / *butterfly* mesh in CFD); `cubed_*` is the same multiblock
+topology kept rectilinear. Compactification is not a separate mesh:
+pass `R2 = Inf` to `make_shell_mesh` / `make_annulus_mesh` /
+`make_inflated_square_mesh` / `make_inflated_cube_mesh` to place the
+outer face at spatial infinity i⁰.
 
 # Storage layout
 
@@ -62,38 +71,38 @@ include("nonconforming.jl")
 include("patch_jacobian.jl")
 # Multi-patch mesh builders (skeleton + topology only). Analytic patch
 # maps / locators live in `queries.jl` / `queries_2d.jl`.
-include("builders.jl")            # 3D `make_uniform_hex`, `make_cubed_cube_mesh`
+include("builders_3d.jl")         # 3D `make_uniform_hex_mesh`, `make_cubed_cube_mesh`
 include("inflated_cube.jl")       # 3D `make_inflated_cube_mesh`
-include("radial_shell.jl")        # 3D `make_radial_shell_mesh` (BH excision)
+include("shell.jl")               # 3D `make_shell_mesh` (BH excision)
 # 3D pure geometric maps: `trilinear_shape`/`_dshape`/`_map`/`_jacobian`.
-include("geometry.jl")
+include("geometry_3d.jl")
 # 3D host-side queries: `element_vertices`, `locate_point`,
 # `invert_element_map`, `lagrange_basis`, `tensor_interp`,
 # `interpolate_field`, plus the analytic patch ↔ global maps
 # (`patch_to_global`, `global_to_patch`, `locate_patch`,
 # `locate_element_in_patch`).
-include("queries.jl")
+include("queries_3d.jl")
 # 1D linear shape functions: `linear_shape`/`_dshape`/`_map`/`_jacobian`.
 include("geometry_1d.jl")
-# 1D `make_uniform_line(T, M, x0, x1)`.
+# 1D `make_uniform_line_mesh(T, M, x0, x1)`.
 include("builders_1d.jl")
 # 1D host-side queries.
 include("queries_1d.jl")
 # 2D bilinear shape functions: `bilinear_shape`/`_dshape`/`_map`/`_jacobian`.
 include("geometry_2d.jl")
-# 2D builders: `make_uniform_quad` (single-patch direct) and
+# 2D builders: `make_uniform_quad_mesh` (single-patch direct) and
 # `make_cubed_square_mesh` (5-patch via the unified D-generic skeleton).
 include("builders_2d.jl")
 # 2D `make_inflated_square_mesh`.
 include("inflated_square.jl")
-# 2D `make_annulus_mesh` (pure shell ring; 2D analog of radial_shell).
+# 2D `make_annulus_mesh` (pure shell ring; 2D analog of `shell.jl`).
 include("annulus.jl")
-# 2D `make_two_hole_mesh` (disk with two circular holes; binary excision).
-include("two_hole.jl")
-# 3D `make_two_ball_mesh` (ball with two spherical holes; binary excision).
-include("two_ball.jl")
+# 2D `make_two_hole_disk_mesh` (disk with two circular holes; binary excision).
+include("two_hole_disk.jl")
+# 3D `make_two_hole_ball_mesh` (ball with two spherical holes; binary excision).
+include("two_hole_ball.jl")
 # Reference builders for non-conforming block interfaces
-# (`make_nonconforming_quad`, `make_nonconforming_hex`).
+# (`make_nonconforming_quad_mesh`, `make_nonconforming_hex_mesh`).
 include("nonconforming_builders.jl")
 # 2D host-side queries + 2D analytic patch maps.
 include("queries_2d.jl")
@@ -102,7 +111,7 @@ include("quality.jl")
 
 export
     # Topology
-    Mesh, LineMesh, QuadMesh, HexMesh, MeshConnectivity, nv, npatches,
+    Mesh, MeshConnectivity, nv, npatches,
     # Non-conforming interfaces
     MortarSegment, MortarTable, n_mortar_faces, is_conforming, mortar_segments,
     # Patch-descriptor types + the dimension-neutral PatchKind enum.
@@ -119,18 +128,17 @@ export
     # `OrientationGroup{3}` = D₄). Type-only; documents the dispatch
     # structure of the internal `_neigh_*` orientation transforms.
     OrientationGroup, n_orientations,
-    # Public constructors. Uniform builders are
-    # `make_uniform_{line,quad,hex}`; `make_line_mesh` / `make_quad_mesh`
-    # / `make_cubical_mesh` are deprecated aliases.
-    make_uniform_line, make_uniform_quad, make_uniform_hex,
-    make_warped_uniform_hex,
-    make_line_mesh, make_quad_mesh, make_cubical_mesh,
+    # Public mesh constructors. Every constructor ends in `_mesh`; the
+    # 2D / 3D analogs of each family share a stem (`*_square`/`*_cube`,
+    # `annulus`/`shell`, `two_hole_disk`/`two_hole_ball`).
+    make_uniform_line_mesh, make_uniform_quad_mesh, make_uniform_hex_mesh,
+    make_warped_uniform_hex_mesh,
     make_cubed_square_mesh, make_inflated_square_mesh, make_annulus_mesh,
-    make_two_hole_mesh,
-    make_cubed_cube_mesh, make_inflated_cube_mesh, make_two_ball_mesh,
-    make_radial_shell_mesh, make_compactified_shell_mesh,
+    make_two_hole_disk_mesh,
+    make_cubed_cube_mesh, make_inflated_cube_mesh, make_two_hole_ball_mesh,
+    make_shell_mesh,
     # Non-conforming reference builders
-    make_nonconforming_quad, make_nonconforming_hex,
+    make_nonconforming_quad_mesh, make_nonconforming_hex_mesh,
     # Host-side queries
     element_vertices, locate_point, invert_element_map, interpolate_field,
     default_tol,

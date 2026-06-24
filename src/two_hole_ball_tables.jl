@@ -1,11 +1,11 @@
-# Frozen interior connectivity for `make_two_ball_mesh` — GENERATED, do not edit
-# by hand. Regenerate with `julia --project=. dev/gen_two_ball_tables.jl`. Each
+# Frozen interior connectivity for `make_two_hole_ball_mesh` — GENERATED, do not edit
+# by hand. Regenerate with `julia --project=. dev/gen_two_hole_ball_tables.jl`. Each
 # entry `(p, f, q, g, o)`: face `f` of patch `p` links to face `g` of patch `q`
 # with D₄ orientation `o`. Two directed entries per pair (D₄ is not self-
-# inverse). Tied to the patch build order in `_two_ball_patches`. Stored as
+# inverse). Tied to the patch build order in `_two_hole_ball_patches`. Stored as
 # Vectors (not giant tuples) to keep load/compile times sane.
 
-const _TWO_BALL_LINKS_SEPARATED = NTuple{5, Int}[
+const _TWO_HOLE_BALL_LINKS_SEPARATED = NTuple{5, Int}[
     (1,2,14,5,0), (14,5,1,2,0), (1,3,4,4,0), (4,4,1,3,0), (1,4,3,6,0), (3,6,1,4,0), (1,5,6,6,0), (6,6,1,5,0),
     (1,6,5,4,0), (5,4,1,6,0), (2,2,13,5,0), (13,5,2,2,0), (2,3,6,5,0), (6,5,2,3,0), (2,4,5,3,0), (5,3,2,4,0),
     (2,5,4,3,0), (4,3,2,5,0), (2,6,3,5,0), (3,5,2,6,0), (3,2,16,5,0), (16,5,3,2,0), (3,3,6,4,0), (6,4,3,3,0),
@@ -38,7 +38,7 @@ const _TWO_BALL_LINKS_SEPARATED = NTuple{5, Int}[
     (39,6,41,5,0), (41,5,39,6,0), (40,5,44,3,0), (44,3,40,5,0), (40,6,42,5,0), (42,5,40,6,0), (41,4,42,3,0), (42,3,41,4,0),
     (43,6,44,5,0), (44,5,43,6,0)]
 
-const _TWO_BALL_LINKS_TOUCHING = NTuple{5, Int}[
+const _TWO_HOLE_BALL_LINKS_TOUCHING = NTuple{5, Int}[
     (1,2,8,2,5), (8,2,1,2,5), (1,3,4,4,0), (4,4,1,3,0), (1,4,3,6,0), (3,6,1,4,0), (1,5,6,6,0), (6,6,1,5,0),
     (1,6,5,4,0), (5,4,1,6,0), (2,2,13,5,0), (13,5,2,2,0), (2,3,6,5,0), (6,5,2,3,0), (2,4,5,3,0), (5,3,2,4,0),
     (2,5,4,3,0), (4,3,2,5,0), (2,6,3,5,0), (3,5,2,6,0), (3,2,15,5,0), (15,5,3,2,0), (3,3,6,4,0), (6,4,3,3,0),

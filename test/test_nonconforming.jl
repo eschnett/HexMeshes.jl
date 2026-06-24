@@ -1,8 +1,8 @@
 # Tests for non-conforming block interfaces: arbitrary p:q patch faces
 # with hanging nodes and a mortar overlap table. Covers the pure overlap
 # topology (`_face_overlaps`, `_orient_axes`, `_match_neighbour_vertex`)
-# and the end-to-end reference builders (`make_nonconforming_quad`,
-# `make_nonconforming_hex`).
+# and the end-to-end reference builders (`make_nonconforming_quad_mesh`,
+# `make_nonconforming_hex_mesh`).
 
 using HexMeshes
 using HexMeshes: Mesh, PatchDesc, PatchCubic, PatchShell, FaceLink, SkeletonMesh,
@@ -119,9 +119,9 @@ end
     end
 
     # ---- 2D reference builder --------------------------------------
-    @testset "make_nonconforming_quad" begin
+    @testset "make_nonconforming_quad_mesh" begin
         # Conforming degenerate case (equal resolution).
-        mc = make_nonconforming_quad(Float64, 2, 3, 3)
+        mc = make_nonconforming_quad_mesh(Float64, 2, 3, 3)
         @test is_conforming(mc)
         @test n_mortar_faces(mc.mortar) == 0
         @test !any(<(0), mc.conn.neighbour)
@@ -129,7 +129,7 @@ end
 
         # Genuinely non-conforming, various ratios (incl. coprime).
         for (Mx, MyL, MyR) in ((1, 2, 3), (1, 1, 2), (2, 4, 6), (1, 3, 5), (2, 3, 7))
-            m = make_nonconforming_quad(Float64, Mx, MyL, MyR)
+            m = make_nonconforming_quad_mesh(Float64, Mx, MyL, MyR)
             @test !is_conforming(m)
             @test m.Ne == Mx * MyL + Mx * MyR
             g = gcd(MyL, MyR)
@@ -142,13 +142,13 @@ end
     end
 
     # ---- 3D reference builder --------------------------------------
-    @testset "make_nonconforming_hex" begin
-        mc = make_nonconforming_hex(Float64, 2, 2, 2)
+    @testset "make_nonconforming_hex_mesh" begin
+        mc = make_nonconforming_hex_mesh(Float64, 2, 2, 2)
         @test is_conforming(mc)
         check_nonconforming_invariants(mc)
 
         for (Mx, ML, MR) in ((1, 2, 3), (1, 1, 2), (1, 2, 4), (1, 3, 5))
-            m = make_nonconforming_hex(Float64, Mx, ML, MR)
+            m = make_nonconforming_hex_mesh(Float64, Mx, ML, MR)
             @test !is_conforming(m)
             @test m.Ne == Mx * ML^2 + Mx * MR^2
             @test n_mortar_faces(m.mortar) == ML^2 + MR^2
@@ -235,7 +235,7 @@ end
 
     # ---- Precision robustness --------------------------------------
     @testset "Float32" begin
-        m = make_nonconforming_quad(Float32, 1, 2, 3)
+        m = make_nonconforming_quad_mesh(Float32, 1, 2, 3)
         @test !is_conforming(m)
         check_nonconforming_invariants(m)
     end

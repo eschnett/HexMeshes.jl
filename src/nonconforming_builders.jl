@@ -13,7 +13,7 @@
 # ----------------------------------------------------------------------
 
 """
-    make_nonconforming_quad(::Type{T}, Mx, My_left, My_right;
+    make_nonconforming_quad_mesh(::Type{T}, Mx, My_left, My_right;
                             x0 = 0, x1 = 1, y0 = 0, y1 = 1) → Mesh{2, T}
 
 Two `Cubic` quad patches sharing the vertical line `x = (x0+x1)/2`: the
@@ -23,7 +23,7 @@ shared edge is **non-conforming** (resolution ratio `My_left : My_right`),
 with hanging nodes and a populated `mortar` table; equal resolutions yield
 an ordinary conforming mesh.
 """
-function make_nonconforming_quad(::Type{T}, Mx::Int, My_left::Int,
+function make_nonconforming_quad_mesh(::Type{T}, Mx::Int, My_left::Int,
                                  My_right::Int;
                                  x0 = 0, x1 = 1, y0 = 0, y1 = 1) where {T}
     @assert Mx ≥ 1 && My_left ≥ 1 && My_right ≥ 1
@@ -48,7 +48,7 @@ function make_nonconforming_quad(::Type{T}, Mx::Int, My_left::Int,
 end
 
 """
-    make_nonconforming_hex(::Type{T}, Mx, Myz_left, Myz_right;
+    make_nonconforming_hex_mesh(::Type{T}, Mx, Myz_left, Myz_right;
                            x0 = 0, x1 = 1, y0 = 0, y1 = 1, z0 = 0, z1 = 1)
         → Mesh{3, T}
 
@@ -59,7 +59,7 @@ is **non-conforming** (a square `Myz_left² : Myz_right²` interface),
 producing hanging face-interior and hanging edge nodes plus a populated
 `mortar` table.
 """
-function make_nonconforming_hex(::Type{T}, Mx::Int, Myz_left::Int,
+function make_nonconforming_hex_mesh(::Type{T}, Mx::Int, Myz_left::Int,
                                 Myz_right::Int;
                                 x0 = 0, x1 = 1, y0 = 0, y1 = 1,
                                 z0 = 0, z1 = 1) where {T}

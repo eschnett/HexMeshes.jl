@@ -1,9 +1,9 @@
-# Tests for the 1D `LineMesh` family. Mirrors the existing 3D
-# `test_mesh.jl` testset (where applicable — 1D has no curvilinear
-# families, no D₄ orientation, etc.).
+# Tests for the 1D line-mesh family. Mirrors the 3D `test_mesh_3d.jl`
+# testset (where applicable — 1D has no curvilinear families, no D₄
+# orientation, etc.).
 
 using HexMeshes
-using HexMeshes: Mesh, make_uniform_line, nv, npatches,
+using HexMeshes: Mesh, make_uniform_line_mesh, nv, npatches,
                  element_vertices, element_point_and_jac, locate_point, invert_element_map,
                  locate_patch, locate_element_in_patch,
                  patch_to_global, global_to_patch,
@@ -16,8 +16,8 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
 
 @testset "mesh (1D)" begin
 
-    @testset "make_uniform_line(T, …): shapes" begin
-        m = make_uniform_line(Float64, 5, 0.0, 1.0)
+    @testset "make_uniform_line_mesh(T, …): shapes" begin
+        m = make_uniform_line_mesh(Float64, 5, 0.0, 1.0)
         @test m isa Mesh{1, Float64}
         @test m.Ne == 5
         @test size(m.conn.neighbour)      == (2, 5)
@@ -30,7 +30,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
-        m = make_uniform_line(Float64, 4, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         # Element e's +x vertex (vertex 2) == element (e+1)'s −x vertex
         # (vertex 1).
         for e in 1:(m.Ne - 1)
@@ -41,13 +41,13 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "orientation is trivially 0 (1D has no orientation group)" begin
-        m = make_uniform_line(Float64, 4, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         @test all(m.conn.orientation .== 0)
     end
 
     @testset "boundary tags only on outer faces" begin
         for M in (1, 2, 4, 8)
-            m = make_uniform_line(Float64, M, 0.0, 1.0)
+            m = make_uniform_line_mesh(Float64, M, 0.0, 1.0)
             for e in 1:m.Ne, f in 1:2
                 @test (m.conn.bdry[f, e] ≠ 0) == (m.conn.neighbour[f, e] == 0)
             end
@@ -61,7 +61,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "neighbour pointers are symmetric" begin
-        m = make_uniform_line(Float64, 6, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 6, 0.0, 1.0)
         opposite = (2, 1)
         for e in 1:m.Ne, f in 1:2
             n = m.conn.neighbour[f, e]
@@ -72,7 +72,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "vertex coordinates: equispaced on [x0, x1]" begin
-        m = make_uniform_line(Float64, 4, -1.0, 3.0)
+        m = make_uniform_line_mesh(Float64, 4, -1.0, 3.0)
         # h = (3 - (-1)) / 4 = 1
         @test m.vertex_coords[1, :] == [-1.0, 0.0, 1.0, 2.0, 3.0]
         # Element e spans (vertex_idx[1, e]) to (vertex_idx[2, e])
@@ -124,7 +124,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "locate_point: returns the element containing the point" begin
-        m = make_uniform_line(Float64, 4, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         # Element e covers [(e-1)/4, e/4].
         @test locate_point(m, SVector{1, Float64}(0.1))[1] == 1
         @test locate_point(m, SVector{1, Float64}(0.3))[1] == 2
@@ -134,8 +134,8 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
         @test locate_point(m, SVector{1, Float64}(2.0))[1] == 0
     end
 
-    @testset "make_uniform_line: patch_to_global ↔ global_to_patch round-trip" begin
-        m = make_uniform_line(Float64, 5, -1.0, 2.0)
+    @testset "make_uniform_line_mesh: patch_to_global ↔ global_to_patch round-trip" begin
+        m = make_uniform_line_mesh(Float64, 5, -1.0, 2.0)
         @test npatches(m) == 1
         pd = m.patch_desc[1]
         # ξ → global → ξ
@@ -160,7 +160,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "interpolate_field: linear field is recovered exactly" begin
-        m = make_uniform_line(Float64, 4, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         N = 3
         # GLL-like nodes on [0, 1] for a 3-point reference element
         xs = [0.0, 0.5, 1.0]
@@ -182,7 +182,7 @@ count_zero_neighbours_1d(m) = count(==(0), m.conn.neighbour)
     end
 
     @testset "element_point_and_jac (1D): endpoints + Jacobian" begin
-        m = make_uniform_line(Float64, 5, 0.0, 1.0)
+        m = make_uniform_line_mesh(Float64, 5, 0.0, 1.0)
         for e in (1, 3, m.Ne)
             vs = element_vertices(m, e)
             P0, J0 = element_point_and_jac(m, e, SVector(0.0))

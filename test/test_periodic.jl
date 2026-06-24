@@ -32,7 +32,7 @@ end
 
     @testset "1D periodic line — wraparound" begin
         M = 5
-        mesh = make_uniform_line(Float64, M, 0.0, 1.0; periodic = true)
+        mesh = make_uniform_line_mesh(Float64, M, 0.0, 1.0; periodic = true)
         @test mesh.Ne == M
         # No boundary tags anywhere.
         @test all(mesh.conn.bdry .== 0)
@@ -55,7 +55,7 @@ end
     end
 
     @testset "1D non-periodic line — boundary tags preserved" begin
-        mesh = make_uniform_line(Float64, 4, 0.0, 1.0)
+        mesh = make_uniform_line_mesh(Float64, 4, 0.0, 1.0)
         @test mesh.conn.bdry[1, 1] == 1
         @test mesh.conn.bdry[2, 4] == 2
         @test mesh.conn.neighbour[1, 1] == 0
@@ -64,7 +64,7 @@ end
 
     @testset "2D periodic quad — both axes" begin
         Mx, My = 3, 4
-        mesh = make_uniform_quad(Float64, Mx, My, 0.0, 2.0; periodic = true)
+        mesh = make_uniform_quad_mesh(Float64, Mx, My, 0.0, 2.0; periodic = true)
         @test mesh.Ne == Mx * My
         @test all(mesh.conn.bdry .== 0)
         eid(mx, my) = mx + (my - 1) * Mx
@@ -84,7 +84,7 @@ end
 
     @testset "2D periodic quad — mixed axes (px only)" begin
         Mx, My = 3, 2
-        mesh = make_uniform_quad(Float64, Mx, My, 0.0, 1.0; periodic = (true, false))
+        mesh = make_uniform_quad_mesh(Float64, Mx, My, 0.0, 1.0; periodic = (true, false))
         eid(mx, my) = mx + (my - 1) * Mx
         # x faces wrap, y faces keep their boundary tags.
         for my in 1:My
@@ -103,7 +103,7 @@ end
 
     @testset "3D periodic hex — all axes" begin
         Mx, My, Mz = 2, 3, 2
-        mesh = make_uniform_hex(Float64, Mx, My, Mz, 0.0, 1.0; periodic = true)
+        mesh = make_uniform_hex_mesh(Float64, Mx, My, Mz, 0.0, 1.0; periodic = true)
         @test mesh.Ne == Mx * My * Mz
         @test all(mesh.conn.bdry .== 0)
         eid(mx, my, mz) = mx + (my - 1) * Mx + (mz - 1) * Mx * My
@@ -131,7 +131,7 @@ end
 
     @testset "3D periodic hex — z only, mixed with Dirichlet x/y" begin
         Mx, My, Mz = 2, 2, 3
-        mesh = make_uniform_hex(Float64, Mx, My, Mz, 0.0, 1.0;
+        mesh = make_uniform_hex_mesh(Float64, Mx, My, Mz, 0.0, 1.0;
                                   periodic = (false, false, true))
         eid(mx, my, mz) = mx + (my - 1) * Mx + (mz - 1) * Mx * My
         # z faces interior; x/y faces still tagged at the domain boundary.
@@ -153,7 +153,7 @@ end
 
     @testset "3D periodic hex — vertex coords on seam stay distinct" begin
         Mx = My = Mz = 2
-        mesh = make_uniform_hex(Float64, Mx, My, Mz, 0.0, 1.0; periodic = true)
+        mesh = make_uniform_hex_mesh(Float64, Mx, My, Mz, 0.0, 1.0; periodic = true)
         # Periodic dedup is suppressed, so the vertex grid stays at the
         # full (Mx+1)·(My+1)·(Mz+1) count.
         @test size(mesh.vertex_coords, 2) == (Mx + 1) * (My + 1) * (Mz + 1)
@@ -174,10 +174,10 @@ end
     # the standard periodic cube. Useful as a diagnostic for
     # curvilinear behaviour without outer boundaries in the way.
 
-    @testset "make_warped_uniform_hex at A = 0 matches make_uniform_hex" begin
+    @testset "make_warped_uniform_hex_mesh at A = 0 matches make_uniform_hex_mesh" begin
         T = Float64
-        m_uniform = make_uniform_hex(T, 3, 3, 3, 0.0, 1.0; periodic = true)
-        m_warped  = make_warped_uniform_hex(T, 3, 3, 3, 0.0, 1.0, 0.0;
+        m_uniform = make_uniform_hex_mesh(T, 3, 3, 3, 0.0, 1.0; periodic = true)
+        m_warped  = make_warped_uniform_hex_mesh(T, 3, 3, 3, 0.0, 1.0, 0.0;
                                               periodic = true)
         @test m_uniform.Ne == m_warped.Ne
         @test m_uniform.vertex_coords ≈ m_warped.vertex_coords
@@ -191,10 +191,10 @@ end
         @test m_warped.patch_desc[1].warped_cubic.warp_kind === :diagonal
     end
 
-    @testset "make_warped_uniform_hex at A > 0 perturbs vertex coords" begin
+    @testset "make_warped_uniform_hex_mesh at A > 0 perturbs vertex coords" begin
         T = Float64
-        m_uniform = make_uniform_hex(T, 3, 3, 3, 0.0, 1.0; periodic = true)
-        m_warped  = make_warped_uniform_hex(T, 3, 3, 3, 0.0, 1.0, 0.05;
+        m_uniform = make_uniform_hex_mesh(T, 3, 3, 3, 0.0, 1.0; periodic = true)
+        m_warped  = make_warped_uniform_hex_mesh(T, 3, 3, 3, 0.0, 1.0, 0.05;
                                               periodic = true)
         @test m_uniform.Ne == m_warped.Ne
         # Topology unchanged.
@@ -207,9 +207,9 @@ end
         @test maximum(abs, m_uniform.vertex_coords .- m_warped.vertex_coords) < 0.06
     end
 
-    @testset "make_warped_uniform_hex: :coupled warp builds" begin
+    @testset "make_warped_uniform_hex_mesh: :coupled warp builds" begin
         T = Float64
-        m = make_warped_uniform_hex(T, 3, 3, 3, 0.0, 1.0, 0.05;
+        m = make_warped_uniform_hex_mesh(T, 3, 3, 3, 0.0, 1.0, 0.05;
                                       periodic = true, warp_kind = :coupled)
         @test m.patch_desc[1].kind === WarpedCubic
         @test m.patch_desc[1].warped_cubic.warp_kind === :coupled
@@ -220,10 +220,10 @@ end
         @test maximum(abs, m.vertex_coords) > 0.01
     end
 
-    @testset "make_warped_uniform_hex: locate_point + patch round-trip ($wk, A = $A)" for
+    @testset "make_warped_uniform_hex_mesh: locate_point + patch round-trip ($wk, A = $A)" for
             wk in (:diagonal, :coupled), A in (0.02, 0.05, 0.1)
         T = Float64
-        m = make_warped_uniform_hex(T, 2, 3, 2, 0.0, 1.0, A;
+        m = make_warped_uniform_hex_mesh(T, 2, 3, 2, 0.0, 1.0, A;
                                       periodic = true, warp_kind = wk)
         pd = m.patch_desc[1]
         # ξ → global → ξ (Newton inverse of the warp, exact to roundoff).
@@ -264,12 +264,12 @@ end
         @test locate_point(m, SVector{3, T}(0.5, -0.5, 0.5))[1] == 0
     end
 
-    @testset "make_warped_uniform_hex: interpolate_field exact for patch-linear field ($wk)" for
+    @testset "make_warped_uniform_hex_mesh: interpolate_field exact for patch-linear field ($wk)" for
             wk in (:diagonal, :coupled)
         T = Float64
         A = 0.05
         Mx, My, Mz = 2, 3, 2
-        m = make_warped_uniform_hex(T, Mx, My, Mz, 0.0, 1.0, A;
+        m = make_warped_uniform_hex_mesh(T, Mx, My, Mz, 0.0, 1.0, A;
                                       periodic = true, warp_kind = wk)
         pd = m.patch_desc[1]
         # GLL-ish interpolation nodes on [0, 1] (same as test_interp_grad).

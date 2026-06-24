@@ -101,7 +101,7 @@ layer of inflated meshes. `c_lo / c_hi` are unused for `D < 3`.
 `center` translates the whole patch (the sphere of radius `R1` and the
 square face at distance `L` are both centred there). It defaults to the
 origin via the convenience constructor, so origin-centred callers can
-omit it. Off-centre inflation is used e.g. by `make_two_hole_mesh`, where
+omit it. Off-centre inflation is used e.g. by `make_two_hole_disk_mesh`, where
 each circular hole sits at `(±d/2, 0)`; there the radial range is also
 reversed (`a_lo = 1`, `a_hi = 0`) so the structured radial index runs
 circle→square and `det J > 0`.
@@ -190,7 +190,7 @@ order the mesh stores element corners), i.e. ξ runs `c00→c10` and η runs
 The map restricted to any sub-rectangle is again bilinear, so element
 position/Jacobian go through the existing `bilinear_map` /
 `bilinear_jacobian` corner path (no analytic-Jacobian branch needed).
-Used as the intermediate "butterfly" blocks of `make_two_hole_mesh`; the
+Used as the intermediate "butterfly" blocks of `make_two_hole_disk_mesh`; the
 first general straight-sided quad patch in the repo.
 """
 struct PatchBilinearQuad{D, T}
@@ -211,7 +211,7 @@ The 3D analog of [`PatchBilinearQuad`](@ref): a trilinear map restricted to
 any sub-box is again trilinear, so element position/Jacobian go through the
 existing `trilinear_map` / `trilinear_jacobian` corner path (no analytic-
 Jacobian branch needed). Used as the intermediate frustum blocks of
-`make_two_ball_mesh`.
+`make_two_hole_ball_mesh`.
 """
 struct PatchTrilinearHex{D, T}
     dims    :: NTuple{D, Int}

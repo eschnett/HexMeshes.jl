@@ -1,5 +1,5 @@
 # ----------------------------------------------------------------------
-# Pure 4-patch annulus mesh — the 2D analog of `make_radial_shell_mesh`.
+# Pure 4-patch annulus mesh — the 2D analog of `make_shell_mesh`.
 # Builder + topology only.
 #
 # Topology: four `PatchShell{2}` patches covering the annulus
@@ -15,7 +15,7 @@
 # between the four patches reuses `_INFLATION_NEIGHBOUR_2D` (the
 # shell-layer topology of `make_inflated_square_mesh`), and the
 # inner/outer boundary tagging reuses `_shell_bc_tag` (from
-# `radial_shell.jl`).
+# `shell.jl`).
 
 """
     make_annulus_mesh(::Type{T}, R1, R2, M;
@@ -24,7 +24,7 @@
                        inner_bc = :excision) → Mesh{2, T}
 
 Build a 4-patch pure annulus mesh covering `R1 ≤ |x| ≤ R2` — the 2D
-analog of [`make_radial_shell_mesh`](@ref).
+analog of [`make_shell_mesh`](@ref).
 
 * Four `PatchShell{2}` patches, one per direction `(+x, -x, +y, -y)`,
   each with `M_r × M` elements. `M_r` (radial elements) defaults to
@@ -36,7 +36,7 @@ analog of [`make_radial_shell_mesh`](@ref).
 Passing `R2 = Inf` gives a **compactified** outer boundary (the shell maps
 its outer face to spatial infinity i⁰); `M_r` then defaults to `M`.
 
-Boundary-condition tagging (same convention as `make_radial_shell_mesh`):
+Boundary-condition tagging (same convention as `make_shell_mesh`):
 
 | kwarg value     | inner face (`bdry`) | outer face (`bdry`) |
 | --------------- | ------------------- | ------------------- |

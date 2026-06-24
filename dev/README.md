@@ -4,9 +4,9 @@ Scripts here are **not** part of the package; they generate checked-in source.
 
 ## Connectivity-table generators
 
-`make_two_hole_mesh` (2D) and `make_two_ball_mesh` (3D) wire their interior
-patch faces from **frozen integer tables** (`src/two_hole_tables.jl`,
-`src/two_ball_tables.jl`) rather than by comparing floating-point coordinates at
+`make_two_hole_disk_mesh` (2D) and `make_two_hole_ball_mesh` (3D) wire their interior
+patch faces from **frozen integer tables** (`src/two_hole_disk_tables.jl`,
+`src/two_hole_ball_tables.jl`) rather than by comparing floating-point coordinates at
 build time. This keeps the builders purely combinatorial, so they assemble
 correctly at any precision (`Float32`, `MultiFloat`, …), under arbitrary
 distortion, and with a compactified (`R2 = Inf`) outer boundary.
@@ -20,8 +20,8 @@ construction, and it runs *here*, never in the shipped builder.
 Regenerate after changing a builder's patch build order or topology:
 
 ```sh
-julia --project=. dev/gen_two_hole_tables.jl   # rewrites src/two_hole_tables.jl
-julia --project=. dev/gen_two_ball_tables.jl   # rewrites src/two_ball_tables.jl
+julia --project=. dev/gen_two_hole_disk_tables.jl   # rewrites src/two_hole_disk_tables.jl
+julia --project=. dev/gen_two_hole_ball_tables.jl   # rewrites src/two_hole_ball_tables.jl
 ```
 
 Each script builds the patches over a reference geometry, runs the auto-wire,

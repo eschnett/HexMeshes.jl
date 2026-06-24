@@ -1,14 +1,14 @@
 #!/usr/bin/env julia
 #
-# Regenerate `src/two_hole_tables.jl`, the frozen interior connectivity for
-# `make_two_hole_mesh` (2D disk with two circular holes).
+# Regenerate `src/two_hole_disk_tables.jl`, the frozen interior connectivity for
+# `make_two_hole_disk_mesh` (2D disk with two circular holes).
 #
-#     julia --project=. dev/gen_two_hole_tables.jl
+#     julia --project=. dev/gen_two_hole_disk_tables.jl
 #
 # Run this after changing the patch build order or topology in
-# `_two_hole_patches`. The connectivity is pure topology — independent of the
+# `_two_hole_disk_patches`. The connectivity is pure topology — independent of the
 # geometry, resolution, precision, and outer radius — so this drives the
-# build-time `_two_hole_autowire` scaffold (which matches the two physical
+# build-time `_two_hole_disk_autowire` scaffold (which matches the two physical
 # endpoints of each face) over a finite-R2 reference geometry, asserts the
 # result is geometry-independent, and writes the integer tables. The shipped
 # builder then uses the tables with no floating-point comparison.
@@ -19,10 +19,10 @@
 using HexMeshes
 const H = HexMeshes
 
-const OUT = normpath(joinpath(@__DIR__, "..", "src", "two_hole_tables.jl"))
+const OUT = normpath(joinpath(@__DIR__, "..", "src", "two_hole_disk_tables.jl"))
 
 genlinks(mode; R1, R2, d, M, kw...) =
-    H._two_hole_autowire(H._two_hole_patches(Float64, R1, R2, d, M; mode, kw...)[1:2]...,
+    H._two_hole_disk_autowire(H._two_hole_disk_patches(Float64, R1, R2, d, M; mode, kw...)[1:2]...,
                          1.0e-9 * R2)
 
 function fmt(links)
@@ -44,16 +44,16 @@ tou2 = genlinks(:touching;  R1 = 0.5, R2 = 80.0, d = 6.0,  M = 5, A = 10.0, R_mi
 
 open(OUT, "w") do io
     print(io, """
-# Frozen interior connectivity for `make_two_hole_mesh` — GENERATED, do not edit
-# by hand. Regenerate with `julia --project=. dev/gen_two_hole_tables.jl`. Each
+# Frozen interior connectivity for `make_two_hole_disk_mesh` — GENERATED, do not edit
+# by hand. Regenerate with `julia --project=. dev/gen_two_hole_disk_tables.jl`. Each
 # entry `(p, f, q, g, o)`: face `f` of patch `p` links to face `g` of patch `q`
 # with D₁ orientation `o`; the builder sets both half-links (D₁ is self-inverse).
-# One entry per interior face pair. Tied to the build order in `_two_hole_patches`.
+# One entry per interior face pair. Tied to the build order in `_two_hole_disk_patches`.
 
-const _TWO_HOLE_LINKS_SEPARATED = NTuple{5, Int}[
+const _TWO_HOLE_DISK_LINKS_SEPARATED = NTuple{5, Int}[
     $(fmt(sep))]
 
-const _TWO_HOLE_LINKS_TOUCHING = NTuple{5, Int}[
+const _TWO_HOLE_DISK_LINKS_TOUCHING = NTuple{5, Int}[
     $(fmt(tou))]
 """)
 end

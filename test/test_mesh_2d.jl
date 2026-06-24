@@ -1,4 +1,4 @@
-# Tests for the 2D `QuadMesh` family — uniform `make_uniform_quad` only.
+# Tests for the 2D quad-mesh family — uniform `make_uniform_quad_mesh` only.
 # Curvilinear families (`make_cubed_square_mesh`,
 # `make_inflated_square_mesh`) go in their own file once those builders
 # land.
@@ -6,8 +6,8 @@
 using HexMeshes
 using HexMeshes: Mesh, PatchKind, Cubic, Wedge, Inflation, Shell, BilinearQuad,
                  PatchDesc, dims,
-                 make_uniform_quad, make_cubed_square_mesh,
-                 make_inflated_square_mesh, make_annulus_mesh, make_two_hole_mesh,
+                 make_uniform_quad_mesh, make_cubed_square_mesh,
+                 make_inflated_square_mesh, make_annulus_mesh, make_two_hole_disk_mesh,
                  nv, npatches,
                  element_vertices, element_point_and_jac, locate_point, invert_element_map,
                  interpolate_field, patch_to_global, global_to_patch,
@@ -20,8 +20,8 @@ using Test
 
 @testset "mesh (2D)" begin
 
-    @testset "make_uniform_quad(T, Mx, My, …): shapes" begin
-        m = make_uniform_quad(Float64, 3, 4, 0.0, 1.0)
+    @testset "make_uniform_quad_mesh(T, Mx, My, …): shapes" begin
+        m = make_uniform_quad_mesh(Float64, 3, 4, 0.0, 1.0)
         @test m isa Mesh{2, Float64}
         @test m.Ne == 3 * 4
         @test size(m.conn.neighbour)      == (4, 12)
@@ -34,14 +34,14 @@ using Test
     end
 
     @testset "Square shorthand: equal element count in both axes" begin
-        m = make_uniform_quad(Float64, 3, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 3, 0.0, 1.0)
         @test m.Ne == 9
         @test nv(m) == 16
     end
 
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
         Mx, My = 3, 3
-        m = make_uniform_quad(Float64, Mx, My, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, Mx, My, 0.0, 1.0)
         @test nv(m) == (Mx + 1) * (My + 1)
         @test nv(m) < 4 * m.Ne                     # sharing happened
 
@@ -56,13 +56,13 @@ using Test
     end
 
     @testset "orientation is always 0 (axis-aligned)" begin
-        m = make_uniform_quad(Float64, 4, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 4, 0.0, 1.0)
         @test all(m.conn.orientation .== 0)
     end
 
     @testset "boundary tags only on outer faces" begin
         Mx, My = 3, 2
-        m = make_uniform_quad(Float64, Mx, My, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, Mx, My, 0.0, 1.0)
         lidx(mx, my) = mx + (my - 1) * Mx
         for my in 1:My, mx in 1:Mx
             e = lidx(mx, my)
@@ -77,7 +77,7 @@ using Test
     end
 
     @testset "neighbour pointers are symmetric" begin
-        m = make_uniform_quad(Float64, 4, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 4, 0.0, 1.0)
         opposite = (2, 1, 4, 3)
         for e in 1:m.Ne, f in 1:4
             n = m.conn.neighbour[f, e]
@@ -89,7 +89,7 @@ using Test
 
     @testset "vertex coordinates: regular grid on [x0, x1]²" begin
         Mx, My = 2, 3
-        m = make_uniform_quad(Float64, Mx, My, -1.0, 2.0)
+        m = make_uniform_quad_mesh(Float64, Mx, My, -1.0, 2.0)
         hx = (2.0 - -1.0) / Mx
         hy = (2.0 - -1.0) / My
         # Element (1, 1): vertex 1 is at (-1, -1); element (Mx, My):
@@ -154,7 +154,7 @@ using Test
     end
 
     @testset "locate_point: returns the element containing the point" begin
-        m = make_uniform_quad(Float64, 3, 3, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 3, 3, 0.0, 1.0)
         # Element (mx, my) covers ([(mx-1)/3, mx/3], [(my-1)/3, my/3]).
         @test locate_point(m, SVector{2, Float64}(0.1, 0.1))[1] == 1
         @test locate_point(m, SVector{2, Float64}(0.5, 0.5))[1] == 5  # (2,2) = 5
@@ -164,7 +164,7 @@ using Test
     end
 
     @testset "interpolate_field: bilinear field is recovered exactly" begin
-        m = make_uniform_quad(Float64, 3, 3, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 3, 3, 0.0, 1.0)
         N = 3
         xs = [0.0, 0.5, 1.0]
         # u(x, y) = 1 + 2x + 3y + 4xy (bilinear, exactly representable).
@@ -436,7 +436,7 @@ using Test
 
     @testset "element_point_and_jac (2D): corners + analytic Jacobian" begin
         # Cubic (bilinear) path on the uniform quad.
-        m = make_uniform_quad(Float64, 3, 3, 0.0, 1.0)
+        m = make_uniform_quad_mesh(Float64, 3, 3, 0.0, 1.0)
         for e in (1, 5, m.Ne)
             vs = element_vertices(m, e)
             for (c, s) in ((1, (0.0, 0.0)), (2, (1.0, 0.0)), (3, (1.0, 1.0)), (4, (0.0, 1.0)))
@@ -467,9 +467,9 @@ using Test
         end
     end
 
-    @testset "make_two_hole_mesh: shape, kinds, conformity, det J" begin
+    @testset "make_two_hole_disk_mesh: shape, kinds, conformity, det J" begin
         R1 = 1.0; R2 = 20.0; d = 10.0
-        m = make_two_hole_mesh(Float64, R1, R2, d, 3;
+        m = make_two_hole_disk_mesh(Float64, R1, R2, d, 3;
                                A = 8.0, R_mid = 13.0,
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         @test m isa Mesh{2, Float64}
@@ -529,9 +529,9 @@ using Test
         end
     end
 
-    @testset "make_two_hole_mesh: hole circles, outer circle, boundary tags" begin
+    @testset "make_two_hole_disk_mesh: hole circles, outer circle, boundary tags" begin
         R1 = 1.0; R2 = 20.0; d = 10.0; s = d / 2
-        m = make_two_hole_mesh(Float64, R1, R2, d, 3;
+        m = make_two_hole_disk_mesh(Float64, R1, R2, d, 3;
                                A = 8.0, R_mid = 13.0,
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         corner_pairs = ((1, 4), (2, 3), (1, 2), (4, 3))  # local corners per face
@@ -561,8 +561,8 @@ using Test
         end
     end
 
-    @testset "make_two_hole_mesh: round-trip + bc variants + too-close error" begin
-        m = make_two_hole_mesh(Float64, 1.0, 20.0, 10.0, 3;
+    @testset "make_two_hole_disk_mesh: round-trip + bc variants + too-close error" begin
+        m = make_two_hole_disk_mesh(Float64, 1.0, 20.0, 10.0, 3;
                                A = 8.0, R_mid = 13.0,
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         # patch_to_global ↔ global_to_patch over all 28 patches (covers the
@@ -579,21 +579,21 @@ using Test
             end
         end
         # outer Sommerfeld → tag 7 on the outer circle; inner excision → 8.
-        ms = make_two_hole_mesh(Float64, 1.0, 20.0, 10.0, 3;
+        ms = make_two_hole_disk_mesh(Float64, 1.0, 20.0, 10.0, 3;
                                 A = 8.0, R_mid = 13.0, M_h = 2, M_b = 2,
                                 M_i = 2, M_s = 2, outer_bc = :sommerfeld)
         @test any(==(Int8(7)), ms.conn.bdry)
         @test any(==(Int8(8)), ms.conn.bdry)
         # Holes too close for the butterfly (L ≥ d/2) must error.
-        @test_throws AssertionError make_two_hole_mesh(Float64, 1.0, 20.0, 3.0, 3;
+        @test_throws AssertionError make_two_hole_disk_mesh(Float64, 1.0, 20.0, 3.0, 3;
                                                        L = 2.0, A = 8.0, R_mid = 13.0)
     end
 
-    @testset "make_two_hole_mesh: :touching mode (squares meet at x=0)" begin
+    @testset "make_two_hole_disk_mesh: :touching mode (squares meet at x=0)" begin
         # Close holes (R1 = 1, d = 4 ⇒ s = L = 2): the hole squares meet at
         # x = 0, the two seam blocks are dropped → 26 patches.
         R1 = 1.0; R2 = 20.0; d = 4.0; s = d / 2
-        m = make_two_hole_mesh(Float64, R1, R2, d, 3;
+        m = make_two_hole_disk_mesh(Float64, R1, R2, d, 3;
                                A = 8.0, R_mid = 13.0,
                                M_h = 2, M_b = 2, M_i = 2, M_s = 2,
                                mode = :touching)
@@ -652,15 +652,15 @@ using Test
         end
 
         # `L` is fixed in :touching mode; passing it errors.
-        @test_throws ErrorException make_two_hole_mesh(Float64, R1, R2, d, 3;
+        @test_throws ErrorException make_two_hole_disk_mesh(Float64, R1, R2, d, 3;
                                                        L = 1.5, A = 8.0, R_mid = 13.0,
                                                        mode = :touching)
         # Holes must fit (R1 < d/2).
-        @test_throws AssertionError make_two_hole_mesh(Float64, 1.0, 20.0, 1.5, 3;
+        @test_throws AssertionError make_two_hole_disk_mesh(Float64, 1.0, 20.0, 1.5, 3;
                                                        A = 8.0, R_mid = 13.0,
                                                        mode = :touching)
         # Unknown mode errors.
-        @test_throws ErrorException make_two_hole_mesh(Float64, R1, R2, d, 3;
+        @test_throws ErrorException make_two_hole_disk_mesh(Float64, R1, R2, d, 3;
                                                        A = 8.0, R_mid = 13.0,
                                                        mode = :bogus)
     end
@@ -677,14 +677,14 @@ using Test
                                 make_inflated_square_mesh(Float64, 0.1, 0.3, 1.0, 4; M_s = 3)),
             ("annulus",         make_annulus_mesh(Float64, 1.0, Inf, 4; M_r = 3),
                                 make_annulus_mesh(Float64, 1.0, 2.0, 4; M_r = 3)),
-            ("two_hole sep",    make_two_hole_mesh(Float64, 1.0, Inf, 10.0, 3;
+            ("two_hole sep",    make_two_hole_disk_mesh(Float64, 1.0, Inf, 10.0, 3;
                                     A = 8.0, R_mid = 13.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2),
-                                make_two_hole_mesh(Float64, 1.0, 50.0, 10.0, 3;
+                                make_two_hole_disk_mesh(Float64, 1.0, 50.0, 10.0, 3;
                                     A = 8.0, R_mid = 13.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2)),
-            ("two_hole touch",  make_two_hole_mesh(Float64, 1.0, Inf, 4.0, 3;
+            ("two_hole touch",  make_two_hole_disk_mesh(Float64, 1.0, Inf, 4.0, 3;
                                     A = 8.0, R_mid = 13.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2,
                                     mode = :touching),
-                                make_two_hole_mesh(Float64, 1.0, 50.0, 4.0, 3;
+                                make_two_hole_disk_mesh(Float64, 1.0, 50.0, 4.0, 3;
                                     A = 8.0, R_mid = 13.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2,
                                     mode = :touching)),
         )
@@ -718,14 +718,14 @@ using Test
         end
     end
 
-    @testset "make_two_hole_mesh: precision- and geometry-independence" begin
+    @testset "make_two_hole_disk_mesh: precision- and geometry-independence" begin
         # Connectivity is a frozen integer table (no floating-point comparison
         # in the builder), so it must assemble correctly at any precision and
         # for strongly distorted geometries — a tolerance-based wiring could
         # not guarantee this.
-        for m in (make_two_hole_mesh(Float32, 1.0f0, 100.0f0, 10.0f0, 3),
-                  make_two_hole_mesh(Float32, 1.0f0, 100.0f0, 4.0f0, 3; mode = :touching),
-                  make_two_hole_mesh(Float64, 0.3, 37.0, 18.0, 4; A = 11.0, R_mid = 20.0))
+        for m in (make_two_hole_disk_mesh(Float32, 1.0f0, 100.0f0, 10.0f0, 3),
+                  make_two_hole_disk_mesh(Float32, 1.0f0, 100.0f0, 4.0f0, 3; mode = :touching),
+                  make_two_hole_disk_mesh(Float64, 0.3, 37.0, 18.0, 4; A = 11.0, R_mid = 20.0))
             @test npatches(m) ∈ (26, 28)
             T = eltype(m.vertex_coords)
             # Neighbour symmetry + positive orientation everywhere ⇒ the frozen
@@ -745,13 +745,13 @@ using Test
     @testset "mesh_quality: distortion diagnostics" begin
         # A uniform quad is ideal: scaled Jacobian, condition number, and
         # aspect ratio all 1, nothing inverted.
-        q = mesh_quality(make_uniform_quad(Float64, 4, 0.0, 1.0))
+        q = mesh_quality(make_uniform_quad_mesh(Float64, 4, 0.0, 1.0))
         @test q.min_scaled_jacobian  ≈ 1.0 atol = 1e-12
         @test q.max_condition_number ≈ 1.0 atol = 1e-12
         @test q.max_aspect_ratio     ≈ 1.0 atol = 1e-12
         @test q.n_inverted == 0
         @test length(q.element_scaled_jacobian) ==
-              make_uniform_quad(Float64, 4, 0.0, 1.0).Ne
+              make_uniform_quad_mesh(Float64, 4, 0.0, 1.0).Ne
 
         # inflated_square: shrinking the inner square (smaller L) stretches the
         # inflation patches — aspect ratio and condition number rise
@@ -770,16 +770,16 @@ using Test
         # approach, so the min scaled Jacobian (orthogonality) degrades with
         # decreasing d; :touching mode (squares meet, no seam blocks) keeps it
         # bounded away from zero and is far healthier for close holes.
-        sep_far  = mesh_quality(make_two_hole_mesh(Float64, 1.0, 100.0, 10.0, 4))
-        sep_near = mesh_quality(make_two_hole_mesh(Float64, 1.0, 100.0, 4.0, 4))
+        sep_far  = mesh_quality(make_two_hole_disk_mesh(Float64, 1.0, 100.0, 10.0, 4))
+        sep_near = mesh_quality(make_two_hole_disk_mesh(Float64, 1.0, 100.0, 4.0, 4))
         @test sep_near.min_scaled_jacobian < sep_far.min_scaled_jacobian
         @test sep_far.n_inverted == 0 && sep_near.n_inverted == 0
-        tou_near = mesh_quality(make_two_hole_mesh(Float64, 1.0, 100.0, 4.0, 4; mode = :touching))
+        tou_near = mesh_quality(make_two_hole_disk_mesh(Float64, 1.0, 100.0, 4.0, 4; mode = :touching))
         @test tou_near.n_inverted == 0
         @test tou_near.min_scaled_jacobian > sep_near.min_scaled_jacobian
     end
 
-    @testset "make_two_hole_mesh: production setups are well-conditioned" begin
+    @testset "make_two_hole_disk_mesh: production setups are well-conditioned" begin
         # The two canonical binary-excision configurations (outer R = 100, hole
         # r = 1): well-separated holes (d = 10, :separated) and close holes
         # (d = 4, :touching). (d = 2 would be the degenerate tangent limit —
@@ -793,10 +793,10 @@ using Test
         #   close:          min_sJ 0.5547, max_cond 4.94, max_asp  9.79
         for (label, m, npatch, sj, cond, asp) in (
             ("well-separated (d=10)",
-             make_two_hole_mesh(Float64, 1.0, 100.0, 10.0, 4; M_h = 3, M_b = 3, M_i = 3, M_s = 4),
+             make_two_hole_disk_mesh(Float64, 1.0, 100.0, 10.0, 4; M_h = 3, M_b = 3, M_i = 3, M_s = 4),
              28, 0.27, 11.0, 22.0),
             ("close (d=4, touching)",
-             make_two_hole_mesh(Float64, 1.0, 100.0, 4.0, 4; M_h = 3, M_b = 3, M_i = 3, M_s = 4,
+             make_two_hole_disk_mesh(Float64, 1.0, 100.0, 4.0, 4; M_h = 3, M_b = 3, M_i = 3, M_s = 4,
                                 mode = :touching),
              26, 0.50, 6.0, 11.0),
         )

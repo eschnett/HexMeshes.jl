@@ -1,10 +1,10 @@
-# Frozen interior connectivity for `make_two_hole_mesh` — GENERATED, do not edit
-# by hand. Regenerate with `julia --project=. dev/gen_two_hole_tables.jl`. Each
+# Frozen interior connectivity for `make_two_hole_disk_mesh` — GENERATED, do not edit
+# by hand. Regenerate with `julia --project=. dev/gen_two_hole_disk_tables.jl`. Each
 # entry `(p, f, q, g, o)`: face `f` of patch `p` links to face `g` of patch `q`
 # with D₁ orientation `o`; the builder sets both half-links (D₁ is self-inverse).
-# One entry per interior face pair. Tied to the build order in `_two_hole_patches`.
+# One entry per interior face pair. Tied to the build order in `_two_hole_disk_patches`.
 
-const _TWO_HOLE_LINKS_SEPARATED = NTuple{5, Int}[
+const _TWO_HOLE_DISK_LINKS_SEPARATED = NTuple{5, Int}[
     (1,2,15,3,1), (1,3,4,4,0), (1,4,3,3,0), (2,2,9,3,1), (2,3,3,4,0), (2,4,4,3,0), (3,2,10,3,1), (4,2,11,3,1),
     (5,2,12,3,1), (5,3,8,4,0), (5,4,7,3,0), (6,2,16,3,1), (6,3,7,4,0), (6,4,8,3,0), (7,2,13,3,1), (8,2,14,3,1),
     (9,1,11,2,0), (9,2,10,1,0), (9,4,17,1,1), (10,2,15,1,0), (10,4,19,1,1), (11,1,15,2,0), (11,4,21,1,1), (12,1,13,2,0),
@@ -13,7 +13,7 @@ const _TWO_HOLE_LINKS_SEPARATED = NTuple{5, Int}[
     (21,2,27,1,0), (21,4,22,3,0), (22,2,28,1,0), (23,3,25,4,0), (23,4,27,3,0), (24,3,28,4,0), (24,4,26,3,0), (25,3,26,4,0),
     (27,4,28,3,0)]
 
-const _TWO_HOLE_LINKS_TOUCHING = NTuple{5, Int}[
+const _TWO_HOLE_DISK_LINKS_TOUCHING = NTuple{5, Int}[
     (1,2,6,2,1), (1,3,4,4,0), (1,4,3,3,0), (2,2,9,3,1), (2,3,3,4,0), (2,4,4,3,0), (3,2,10,3,1), (4,2,11,3,1),
     (5,2,12,3,1), (5,3,8,4,0), (5,4,7,3,0), (6,3,7,4,0), (6,4,8,3,0), (7,2,13,3,1), (8,2,14,3,1), (9,1,11,2,0),
     (9,2,10,1,0), (9,4,15,1,1), (10,2,13,1,0), (10,4,17,1,1), (11,1,14,2,0), (11,4,19,1,1), (12,1,13,2,0), (12,2,14,1,0),

@@ -8,7 +8,7 @@
 #
 # The analytic Jacobian for curvilinear patches lives in
 # `patch_jacobian.jl`; the analytic patch ↔ global maps and point
-# locators live in `queries.jl`.
+# locators live in `queries_3d.jl`.
 
 # Tangential-face connectivity for the inflation / shell patches of an
 # inflated-cube mesh. Same indexing scheme as `_WEDGE_NEIGHBOUR` but
@@ -61,7 +61,7 @@ according to `outer_bc`:
 * `:sommerfeld` — `bdry = 7` (first-order radiative absorbing BC).
 * `:excision` (alias `:outflow`) — `bdry = 8` (pure outflow / no SAT).
   Rarely used for the inflated-cube outer boundary, but accepted for
-  consistency with `make_radial_shell_mesh`.
+  consistency with `make_shell_mesh`.
 
 The returned `Mesh{3, T}` has all four patch fields populated:
 `patch_desc` carries 13 `PatchDesc{3, T}` entries (one `Cubic` + six

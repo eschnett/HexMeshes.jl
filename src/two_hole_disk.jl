@@ -32,21 +32,21 @@
 # to face `g` of patch `q` with D₁ orientation `o ∈ {0, 1}`; the symmetric
 # reverse link is set with the same `o` (D₁ elements are self-inverse).
 #
-# `two_hole_tables.jl` is GENERATED, not hand-written: `dev/gen_two_hole_tables.jl`
-# drives the build-time `_two_hole_autowire` scaffold (below) and rewrites it.
-# The tables are tied to the patch build order in `_two_hole_patches`; the
+# `two_hole_disk_tables.jl` is GENERATED, not hand-written: `dev/gen_two_hole_disk_tables.jl`
+# drives the build-time `_two_hole_disk_autowire` scaffold (below) and rewrites it.
+# The tables are tied to the patch build order in `_two_hole_disk_patches`; the
 # conformity (coordinate-consistency) and det-J tests pin them.
-include("two_hole_tables.jl")
+include("two_hole_disk_tables.jl")
 
 # ----- build-time auto-wire scaffold ----------------------------------------
 # Discovers the interior connectivity by matching face endpoints. NOT called by
 # the builder (which uses the frozen tables above); used only by
-# `dev/gen_two_hole_tables.jl` to regenerate them. Face numbering: 1=−x, 2=+x,
+# `dev/gen_two_hole_disk_tables.jl` to regenerate them. Face numbering: 1=−x, 2=+x,
 # 3=−y, 4=+y.
 
 # Physical endpoints (tangent 0 and tangent Mt) of face `f` of a 2D patch, plus
 # the tangential element count `Mt`.
-@inline function _two_hole_face_endpoints(pd::PatchDesc{2, T}, f::Int) where {T}
+@inline function _two_hole_disk_face_endpoints(pd::PatchDesc{2, T}, f::Int) where {T}
     d  = dims(pd)
     Mt = _face_tangent_dims(f, d)[1]
     p0 = _patch_vertex_position(pd, _face_vert_to_idx(f, (0,), d))
@@ -57,7 +57,7 @@ end
 # One `(p, f, q, g, o)` link per interior face pair (the `(p,f) < (q,g)` one),
 # matching face endpoints; `o = 0` if the endpoints correspond in order, `1` if
 # reversed.
-function _two_hole_autowire(patches, boundary::Vector{Tuple{Int, Int}}, tol)
+function _two_hole_disk_autowire(patches, boundary::Vector{Tuple{Int, Int}}, tol)
     n = length(patches)
     isb = falses(4, n)
     for (p, f) in boundary
@@ -68,7 +68,7 @@ function _two_hole_autowire(patches, boundary::Vector{Tuple{Int, Int}}, tol)
     mt = zeros(Int, 4, n)
     for p in 1:n, f in 1:4
         isb[f, p] && continue
-        a, b, m = _two_hole_face_endpoints(patches[p], f)
+        a, b, m = _two_hole_disk_face_endpoints(patches[p], f)
         e0[f, p] = a;  e1[f, p] = b;  mt[f, p] = m
     end
     cl(a, b) = abs(a[1] - b[1]) ≤ tol && abs(a[2] - b[2]) ≤ tol
@@ -88,7 +88,7 @@ function _two_hole_autowire(patches, boundary::Vector{Tuple{Int, Int}}, tol)
             end
         end
         nmatch == 1 ||
-            error("_two_hole_autowire: face (patch=$p, face=$f) has $(nmatch) " *
+            error("_two_hole_disk_autowire: face (patch=$p, face=$f) has $(nmatch) " *
                   "matching neighbours (expected 1).")
         (p, f) < (mq, mg) && push!(links, (p, f, mq, mg, mo))
     end
@@ -96,7 +96,7 @@ function _two_hole_autowire(patches, boundary::Vector{Tuple{Int, Int}}, tol)
 end
 
 """
-    make_two_hole_mesh(::Type{T}, R1, R2, d, M; kwargs...) → Mesh{2, T}
+    make_two_hole_disk_mesh(::Type{T}, R1, R2, d, M; kwargs...) → Mesh{2, T}
 
 Build a 28-patch conforming quad mesh of the disk `|x| ≤ R2` with two
 circular holes of radius `R1` centred at `(±d/2, 0)` — the canonical 2D
@@ -138,7 +138,7 @@ Boundary tagging (via `_shell_bc_tag`): the two hole circles use
   two seam blocks are dropped, and the mesh has **26 patches** (6 butterfly
   blocks). Requires `R1 < d/2`. Two valence-6 vertices appear at `(0, ±d/2)`.
 """
-function make_two_hole_mesh(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
+function make_two_hole_disk_mesh(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             L::Union{Nothing, Real} = nothing,
                             A::Union{Nothing, Real} = nothing,
                             R_mid::Union{Nothing, Real} = nothing,
@@ -149,15 +149,15 @@ function make_two_hole_mesh(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             outer_bc::Symbol = :dirichlet,
                             inner_bc::Symbol = :excision,
                             mode::Symbol = :separated) where {T}
-    skel = _two_hole_skeleton(T, R1, R2, d, M; L, A, R_mid,
+    skel = _two_hole_disk_skeleton(T, R1, R2, d, M; L, A, R_mid,
                               M_h, M_b, M_i, M_s, outer_bc, inner_bc, mode)
     return _skeleton_to_mesh(skel)
 end
 
-# Geometry + patch construction, shared by `_two_hole_skeleton` (which wires the
-# interior from the frozen tables) and the `_two_hole_autowire` generator.
+# Geometry + patch construction, shared by `_two_hole_disk_skeleton` (which wires the
+# interior from the frozen tables) and the `_two_hole_disk_autowire` generator.
 # Returns `(patches, boundary, touching, (inner_tag, outer_tag))`.
-function _two_hole_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
+function _two_hole_disk_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             L::Union{Nothing, Real} = nothing,
                             A::Union{Nothing, Real} = nothing,
                             R_mid::Union{Nothing, Real} = nothing,
@@ -171,7 +171,7 @@ function _two_hole_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
     outer_tag = _shell_bc_tag(outer_bc; outer = true)
     inner_tag = _shell_bc_tag(inner_bc; outer = false)
     mode === :separated || mode === :touching ||
-        error("make_two_hole_mesh: mode must be :separated or :touching, " *
+        error("make_two_hole_disk_mesh: mode must be :separated or :touching, " *
               "got $(repr(mode))")
     touching = mode === :touching
     @assert M ≥ 1
@@ -184,7 +184,7 @@ function _two_hole_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
     # :touching forces L = d/2 so the two hole squares meet at x = 0.
     if touching
         L === nothing ||
-            error("make_two_hole_mesh: `L` is fixed to d/2 in :touching mode; " *
+            error("make_two_hole_disk_mesh: `L` is fixed to d/2 in :touching mode; " *
                   "do not pass it.")
         Lf = sf
     else
@@ -286,10 +286,10 @@ function _two_hole_patches(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
     return patches, boundary, touching, (inner_tag, outer_tag)
 end
 
-function _two_hole_skeleton(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
+function _two_hole_disk_skeleton(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
                             mode::Symbol = :separated, kwargs...) where {T}
     patches, boundary, touching, (inner_tag, outer_tag) =
-        _two_hole_patches(T, R1, R2, d, M; mode, kwargs...)
+        _two_hole_disk_patches(T, R1, R2, d, M; mode, kwargs...)
     # Boundaries explicit; interior from the frozen table for the mode (purely
     # combinatorial — no geometry / precision / R2 = Inf concerns). D₁ links are
     # self-inverse, so one table entry sets both half-links with the same `o`.
@@ -297,7 +297,7 @@ function _two_hole_skeleton(::Type{T}, R1::Real, R2::Real, d::Real, M::Int;
     for (p, f) in boundary
         faces[f, p] = boundary_link(f == 1 ? inner_tag : outer_tag)
     end
-    links = touching ? _TWO_HOLE_LINKS_TOUCHING : _TWO_HOLE_LINKS_SEPARATED
+    links = touching ? _TWO_HOLE_DISK_LINKS_TOUCHING : _TWO_HOLE_DISK_LINKS_SEPARATED
     for (p, f, q, g, oo) in links
         faces[f, p] = interior_link(q, g, Int8(oo))
         faces[g, q] = interior_link(p, f, Int8(oo))

@@ -1,7 +1,7 @@
 # ----------------------------------------------------------------------
 # 2D quadrilateral mesh builders.
 #
-# `make_uniform_quad` is a single-patch uniform mesh, built directly
+# `make_uniform_quad_mesh` is a single-patch uniform mesh, built directly
 # without skeleton infrastructure (multi-patch dedup unnecessary for
 # a single patch).
 #
@@ -9,7 +9,7 @@
 # unified D-generic skeleton machinery in `skeleton.jl`.
 
 """
-    make_uniform_quad(::Type{T}, Mx::Int, My::Int, x0, x1;
+    make_uniform_quad_mesh(::Type{T}, Mx::Int, My::Int, x0, x1;
                       periodic = (false, false)) → Mesh{2, T}
 
 Uniform 2D mesh of `Mx · My` quadrilateral elements on the square
@@ -29,7 +29,7 @@ grid; each element's four corners are stored in Gmsh-canonical order
 topology (`bdry == 0`, `neighbour` wraps around modulo the axis
 count) while vertex coordinates stay at their physical positions.
 """
-function make_uniform_quad(::Type{T}, Mx::Int, My::Int, x0, x1;
+function make_uniform_quad_mesh(::Type{T}, Mx::Int, My::Int, x0, x1;
                             periodic = (false, false)) where {T}
     @assert Mx ≥ 1 && My ≥ 1
     per = periodic isa Bool ? (periodic, periodic) : periodic
@@ -150,14 +150,8 @@ function make_uniform_quad(::Type{T}, Mx::Int, My::Int, x0, x1;
 end
 
 # Square shorthand: equal element count in both directions.
-make_uniform_quad(::Type{T}, M::Int, x0, x1; periodic = false) where {T} =
-    make_uniform_quad(T, M, M, x0, x1; periodic = periodic)
-
-# Deprecated alias. New code should call `make_uniform_quad`.
-Base.@deprecate make_quad_mesh(::Type{T}, Mx::Int, My::Int, x0, x1) where {T} (
-    make_uniform_quad(T, Mx, My, x0, x1))
-Base.@deprecate make_quad_mesh(::Type{T}, M::Int, x0, x1) where {T} (
-    make_uniform_quad(T, M, x0, x1))
+make_uniform_quad_mesh(::Type{T}, M::Int, x0, x1; periodic = false) where {T} =
+    make_uniform_quad_mesh(T, M, M, x0, x1; periodic = periodic)
 
 """
     make_cubed_square_mesh(::Type{T}, M::Int, R::Real) → Mesh{2, T}

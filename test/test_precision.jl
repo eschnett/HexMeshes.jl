@@ -5,7 +5,7 @@
 
 using HexMeshes
 using HexMeshes: Mesh, PatchDesc, Cubic, Inflation, Shell,
-                 make_uniform_line, make_uniform_quad, make_uniform_hex,
+                 make_uniform_line_mesh, make_uniform_quad_mesh, make_uniform_hex_mesh,
                  make_cubed_square_mesh, make_cubed_cube_mesh,
                  make_inflated_square_mesh, make_inflated_cube_mesh,
                  nv, npatches, locate_point, locate_patch,
@@ -22,9 +22,9 @@ using Test
         end
     end
 
-    @testset "make_uniform_line: vertex types and locate_point" begin
+    @testset "make_uniform_line_mesh: vertex types and locate_point" begin
         for T in (Float32, Float64, BigFloat)
-            m = make_uniform_line(T, 4, T(0), T(1))
+            m = make_uniform_line_mesh(T, 4, T(0), T(1))
             @test m isa Mesh{1, T}
             @test eltype(m.vertex_coords) === T
             @test m.patch_desc[1].kind === Cubic
@@ -38,9 +38,9 @@ using Test
         end
     end
 
-    @testset "make_uniform_quad: vertex types and locate_point" begin
+    @testset "make_uniform_quad_mesh: vertex types and locate_point" begin
         for T in (Float32, Float64, BigFloat)
-            m = make_uniform_quad(T, 3, 3, T(0), T(1))
+            m = make_uniform_quad_mesh(T, 3, 3, T(0), T(1))
             @test m isa Mesh{2, T}
             @test eltype(m.vertex_coords) === T
             e, ξ = locate_point(m, SVector{2, T}(T(0.5), T(0.5)))
@@ -48,9 +48,9 @@ using Test
         end
     end
 
-    @testset "make_uniform_hex: vertex types and locate_point" begin
+    @testset "make_uniform_hex_mesh: vertex types and locate_point" begin
         for T in (Float32, Float64, BigFloat)
-            m = make_uniform_hex(T, 3, T(0), T(1))
+            m = make_uniform_hex_mesh(T, 3, T(0), T(1))
             @test m isa Mesh{3, T}
             @test eltype(m.vertex_coords) === T
             e, ξ = locate_point(m, SVector{3, T}(T(0.5), T(0.5), T(0.5)))
@@ -118,9 +118,9 @@ using Test
     # which type-promote to `Float64`, so this testset deliberately
     # exercises only the cubical builders.
 
-    @testset "make_uniform_line: Rational{BigInt} exact" begin
+    @testset "make_uniform_line_mesh: Rational{BigInt} exact" begin
         T = Rational{BigInt}
-        m = make_uniform_line(T, 4, T(0//1), T(1//1))
+        m = make_uniform_line_mesh(T, 4, T(0//1), T(1//1))
         @test m isa Mesh{1, T}
         @test eltype(m.vertex_coords) === T
         # Vertices are bitwise-exact rationals.
@@ -143,9 +143,9 @@ using Test
         @test locate_point(m, SVector{1, T}(T(5//4)))[1] == 0
     end
 
-    @testset "make_uniform_quad: Rational{BigInt} exact" begin
+    @testset "make_uniform_quad_mesh: Rational{BigInt} exact" begin
         T = Rational{BigInt}
-        m = make_uniform_quad(T, 3, 3, T(0//1), T(1//1))
+        m = make_uniform_quad_mesh(T, 3, 3, T(0//1), T(1//1))
         @test m isa Mesh{2, T}
         @test eltype(m.vertex_coords) === T
         # All vertex coordinates lie on the rational grid `{0, 1/3, 2/3, 1}²`.
@@ -164,9 +164,9 @@ using Test
         end
     end
 
-    @testset "make_uniform_hex: Rational{BigInt} exact" begin
+    @testset "make_uniform_hex_mesh: Rational{BigInt} exact" begin
         T = Rational{BigInt}
-        m = make_uniform_hex(T, 4, T(0//1), T(1//1))
+        m = make_uniform_hex_mesh(T, 4, T(0//1), T(1//1))
         @test m isa Mesh{3, T}
         @test eltype(m.vertex_coords) === T
         # Vertices on the 4×4×4 rational grid.
@@ -185,7 +185,7 @@ using Test
             @test ξ_back == ξ_in
         end
         # Non-trivial origin shift preserves exactness.
-        m2 = make_uniform_hex(T, 3, T(-1//1), T(2//1))
+        m2 = make_uniform_hex_mesh(T, 3, T(-1//1), T(2//1))
         @test m2.vertex_coords[1, 1] == T(-1//1)
         @test m2.vertex_coords[1, end] == T(2//1)
     end

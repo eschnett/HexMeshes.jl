@@ -26,7 +26,7 @@
 # `SkeletonMesh{D, T}` and `FaceLink` are internal-only build-time
 # scaffolding; they are not exported from the package. The
 # `D = 1` case (uniform line meshes) doesn't go through the skeleton —
-# `make_line_mesh` populates the mesh fields directly.
+# `make_uniform_line_mesh` populates the mesh fields directly.
 
 # ----- Direction-dependent unit-ish vectors --------------------------
 #

@@ -263,12 +263,6 @@ end
     return trilinear_map(verts, ξ, η, ζ), trilinear_jacobian(verts, ξ, η, ζ)
 end
 
-# Mesh-level convenience overload. **Deprecated** — pass the PatchDesc
-# directly via `mesh.patch_desc[patch_index]`.
-Base.@deprecate patch_to_global(mesh::Mesh{3, T}, patch_index::Integer,
-                                  ξ::SVector{3, T}) where {T} (
-    patch_to_global(mesh.patch_desc[patch_index], ξ))
-
 """
     global_to_patch(pd::PatchDesc{3, T}, p::SVector{3, T}; tol)
         → SVector{3, T}
@@ -390,7 +384,7 @@ function global_to_patch(pd::PatchDesc{3, T}, p::SVector{3, T};
     elseif k === TrilinearHex
         # No closed form for a general trilinear map; Newton on the forward
         # map seeded from the patch centre (the straight-sided frustum blocks
-        # of make_two_ball_mesh are well-behaved, so this converges fast).
+        # of make_two_hole_ball_mesh are well-behaved, so this converges fast).
         h = pd.trilinear_hex
         ξv = SVector{3, T}(one(T) / 2, one(T) / 2, one(T) / 2)
         res = T(Inf)
@@ -417,13 +411,6 @@ function global_to_patch(pd::PatchDesc{3, T}, p::SVector{3, T};
         error("global_to_patch: unsupported patch kind $k")
     end
 end
-
-# Mesh-level convenience overload. **Deprecated** — pass the PatchDesc
-# directly via `mesh.patch_desc[patch_index]`.
-Base.@deprecate global_to_patch(mesh::Mesh{3, T}, patch_index::Integer,
-                                  p::SVector{3, T};
-                                  tol = default_tol(T)) where {T} (
-    global_to_patch(mesh.patch_desc[patch_index], p; tol))
 
 """
     locate_patch(mesh::Mesh{3, T}, p::SVector{3, T}; tol)

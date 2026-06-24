@@ -3,7 +3,7 @@
 #
 # 1D versions of element-corner extraction, analytic patch ↔ global
 # coordinate maps, and field interpolation. Current 1D mesh builders
-# (`make_line_mesh`) only produce `Cubic`-kind patches; curvilinear
+# (`make_uniform_line_mesh`) only produce `Cubic`-kind patches; curvilinear
 # variants (Wedge / Inflation / Shell) are type-legal but not
 # constructed, so the patch maps below only handle `Cubic` and error
 # otherwise.

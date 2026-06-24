@@ -1,14 +1,14 @@
 #!/usr/bin/env julia
 #
-# Regenerate `src/two_ball_tables.jl`, the frozen interior connectivity for
-# `make_two_ball_mesh` (3D ball with two spherical holes).
+# Regenerate `src/two_hole_ball_tables.jl`, the frozen interior connectivity for
+# `make_two_hole_ball_mesh` (3D ball with two spherical holes).
 #
-#     julia --project=. dev/gen_two_ball_tables.jl
+#     julia --project=. dev/gen_two_hole_ball_tables.jl
 #
 # Run this after changing the patch build order or topology in
-# `_two_ball_patches`. The connectivity is pure topology — independent of the
+# `_two_hole_ball_patches`. The connectivity is pure topology — independent of the
 # geometry, resolution, precision, and outer radius — so this drives the
-# build-time `_two_ball_autowire` scaffold (which matches the four physical
+# build-time `_two_hole_ball_autowire` scaffold (which matches the four physical
 # corners of each quad face up to the eight D₄ transforms) over a finite-R2
 # reference geometry, asserts the result is geometry-independent, and writes
 # the integer tables. The shipped builder then uses the tables with no
@@ -17,10 +17,10 @@
 using HexMeshes
 const H = HexMeshes
 
-const OUT = normpath(joinpath(@__DIR__, "..", "src", "two_ball_tables.jl"))
+const OUT = normpath(joinpath(@__DIR__, "..", "src", "two_hole_ball_tables.jl"))
 
 genlinks(mode; R1, R2, d, M, kw...) =
-    H._two_ball_autowire(H._two_ball_patches(Float64, R1, R2, d, M; mode, kw...)[1:2]...,
+    H._two_hole_ball_autowire(H._two_hole_ball_patches(Float64, R1, R2, d, M; mode, kw...)[1:2]...,
                          1.0e-9 * R2)
 
 function fmt(links)
@@ -44,17 +44,17 @@ tou2 = genlinks(:touching;  R1 = 0.5, R2 = 80.0, d = 7.0,  M = 5, A = 16.0, R_mi
 
 open(OUT, "w") do io
     print(io, """
-# Frozen interior connectivity for `make_two_ball_mesh` — GENERATED, do not edit
-# by hand. Regenerate with `julia --project=. dev/gen_two_ball_tables.jl`. Each
+# Frozen interior connectivity for `make_two_hole_ball_mesh` — GENERATED, do not edit
+# by hand. Regenerate with `julia --project=. dev/gen_two_hole_ball_tables.jl`. Each
 # entry `(p, f, q, g, o)`: face `f` of patch `p` links to face `g` of patch `q`
 # with D₄ orientation `o`. Two directed entries per pair (D₄ is not self-
-# inverse). Tied to the patch build order in `_two_ball_patches`. Stored as
+# inverse). Tied to the patch build order in `_two_hole_ball_patches`. Stored as
 # Vectors (not giant tuples) to keep load/compile times sane.
 
-const _TWO_BALL_LINKS_SEPARATED = NTuple{5, Int}[
+const _TWO_HOLE_BALL_LINKS_SEPARATED = NTuple{5, Int}[
     $(fmt(sep))]
 
-const _TWO_BALL_LINKS_TOUCHING = NTuple{5, Int}[
+const _TWO_HOLE_BALL_LINKS_TOUCHING = NTuple{5, Int}[
     $(fmt(tou))]
 """)
 end

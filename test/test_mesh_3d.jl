@@ -8,7 +8,7 @@
 
 using HexMeshes
 using HexMeshes: Mesh, PatchDesc, PatchKind, Cubic, Wedge, Inflation, Shell,
-                 make_uniform_hex, make_cubed_cube_mesh, make_inflated_cube_mesh, nv,
+                 make_uniform_hex_mesh, make_cubed_cube_mesh, make_inflated_cube_mesh, nv,
                  npatches, locate_patch, global_to_patch, patch_to_global,
                  locate_element_in_patch, locate_point, element_point_and_jac
 using StaticArrays
@@ -19,8 +19,8 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
 
 @testset "mesh" begin
 
-    @testset "make_uniform_hex: shapes" begin
-        m = make_uniform_hex(Float64, 2, 3, 4, 0.0, 1.0)
+    @testset "make_uniform_hex_mesh: shapes" begin
+        m = make_uniform_hex_mesh(Float64, 2, 3, 4, 0.0, 1.0)
         @test m isa Mesh{3, Float64}
         @test m.Ne == 2 * 3 * 4
         @test size(m.conn.neighbour)     == (6, m.Ne)
@@ -34,7 +34,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
     @testset "shared vertices: adjacent elements reuse the same vertex ID" begin
         # For an `Mx × My × Mz` mesh, the total number of vertices is
         # (Mx+1)(My+1)(Mz+1), much less than 8·Ne — sharing must be exact.
-        m = make_uniform_hex(Float64, 3, 3, 3, 0.0, 1.0)
+        m = make_uniform_hex_mesh(Float64, 3, 3, 3, 0.0, 1.0)
         @test nv(m) == 4 * 4 * 4
         @test nv(m) < 8 * m.Ne                # i.e. real sharing happened
 
@@ -48,14 +48,14 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test m.vertex_idx[7, 1] == m.vertex_idx[8, 2]
     end
 
-    @testset "make_uniform_hex: orientation is always 0 (axis-aligned)" begin
-        m = make_uniform_hex(Float64, 4, 0.0, 1.0)
+    @testset "make_uniform_hex_mesh: orientation is always 0 (axis-aligned)" begin
+        m = make_uniform_hex_mesh(Float64, 4, 0.0, 1.0)
         @test all(m.conn.orientation .== 0)
     end
 
-    @testset "make_uniform_hex: boundary tags only on outer faces" begin
+    @testset "make_uniform_hex_mesh: boundary tags only on outer faces" begin
         Mx, My, Mz = 3, 2, 4
-        m = make_uniform_hex(Float64, Mx, My, Mz, 0.0, 1.0)
+        m = make_uniform_hex_mesh(Float64, Mx, My, Mz, 0.0, 1.0)
         # Helper: linear index from (mx, my, mz).
         lidx(mx, my, mz) = mx + (my-1)*Mx + (mz-1)*Mx*My
         # Inspect every element.
@@ -76,10 +76,10 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_uniform_hex: neighbour pointers are symmetric" begin
+    @testset "make_uniform_hex_mesh: neighbour pointers are symmetric" begin
         # If element A says "my +x neighbour is B", then B must say
         # "my −x neighbour is A". Same for ±y and ±z.
-        m = make_uniform_hex(Float64, 3, 0.0, 1.0)
+        m = make_uniform_hex_mesh(Float64, 3, 0.0, 1.0)
         opposite = (2, 1, 4, 3, 6, 5)   # opposite face for each of 1..6
         for e in 1:m.Ne
             for f in 1:6
@@ -90,10 +90,10 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_uniform_hex: vertex coordinates" begin
+    @testset "make_uniform_hex_mesh: vertex coordinates" begin
         # A 2×2×2 cubical mesh of [0, 2]³ should have element 1 (mx=my=mz=1)
         # occupying [0,1]³ with vertices in Gmsh-canonical ordering.
-        m = make_uniform_hex(Float64, 2, 0.0, 2.0)
+        m = make_uniform_hex_mesh(Float64, 2, 0.0, 2.0)
 
         # Look up element 1's eight corner positions via the shared table.
         corner(e, v) = m.vertex_coords[:, m.vertex_idx[v, e]]
@@ -316,7 +316,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test isnan(global_to_patch(m.patch_desc[6], SVector{3, T}(0.7, 0.0, 0.0))[1])
     end
 
-    @testset "make_radial_shell_mesh: defaults, element counts, tag plumbing" begin
+    @testset "make_shell_mesh: defaults, element counts, tag plumbing" begin
         # 6-patch pure shell mesh covering R1 ≤ |x| ≤ R2. With default
         # M_r heuristic at M=4, R1=0.3, R2=1.0:
         #   h = (R2 - R1) / M = 0.175
@@ -324,7 +324,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         #   Ne = 6 · M_r · M² = 6 · 4 · 16 = 384
         T = Float64
         R1 = 0.3; R2 = 1.0; M = 4
-        m = make_radial_shell_mesh(T, R1, R2, M)
+        m = make_shell_mesh(T, R1, R2, M)
         @test m isa Mesh{3, T}
         @test npatches(m) == 6
         @test m.Ne == 6 * 4 * 16
@@ -388,13 +388,13 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_radial_shell_mesh: BC kwarg → tag mapping" begin
+    @testset "make_shell_mesh: BC kwarg → tag mapping" begin
         T = Float64
         # All nine pairs of (outer_bc, inner_bc) — assert the right
         # tag values land in `bdry`.
         for outer in (:dirichlet, :sommerfeld, :excision)
             for inner in (:dirichlet, :sommerfeld, :excision)
-                m = make_radial_shell_mesh(T, 0.3, 1.0, 2;
+                m = make_shell_mesh(T, 0.3, 1.0, 2;
                                             outer_bc = outer,
                                             inner_bc = inner)
                 expected_outer = outer === :dirichlet  ? Int8(1) :
@@ -412,15 +412,15 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
             end
         end
         # :outflow alias is accepted and produces tag 8.
-        m_alias = make_radial_shell_mesh(T, 0.3, 1.0, 2; inner_bc = :outflow)
+        m_alias = make_shell_mesh(T, 0.3, 1.0, 2; inner_bc = :outflow)
         @test Int8(8) in m_alias.conn.bdry
-        m_alias_outer = make_radial_shell_mesh(T, 0.3, 1.0, 2; outer_bc = :outflow)
+        m_alias_outer = make_shell_mesh(T, 0.3, 1.0, 2; outer_bc = :outflow)
         @test Int8(8) in m_alias_outer.conn.bdry
     end
 
     @testset "make_annulus_mesh: 2D pure shell ring, tags, radii" begin
         # 4-patch annulus covering R1 ≤ |x| ≤ R2 — the 2D analog of
-        # make_radial_shell_mesh. With M=4, R1=0.3, R2=1.0: M_r = M = 4,
+        # make_shell_mesh. With M=4, R1=0.3, R2=1.0: M_r = M = 4,
         # Ne = 4 · M_r · M = 4 · 4 · 4 = 64.
         T = Float64
         R1 = 0.3; R2 = 1.0; M = 4
@@ -475,10 +475,10 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test sort(unique(md.conn.bdry)) == Int8[0, 1, 8]
     end
 
-    @testset "make_compactified_shell_mesh: map well-formed + topology = plain shell" begin
+    @testset "compactified shell (R2 = Inf): map well-formed + topology = plain shell" begin
         T = Float64
-        mc = make_compactified_shell_mesh(T, 1.0, 2; M_r = 3, inner_bc = :dirichlet)
-        ms = make_radial_shell_mesh(T, 1.0, 2.0, 2; M_r = 3, inner_bc = :dirichlet, outer_bc = :dirichlet)
+        mc = make_shell_mesh(T, 1.0, Inf, 2; M_r = 3, inner_bc = :dirichlet)
+        ms = make_shell_mesh(T, 1.0, 2.0, 2; M_r = 3, inner_bc = :dirichlet, outer_bc = :dirichlet)
         # Identical topology to the plain shell — only the geometry differs.
         @test mc.Ne == ms.Ne
         @test nv(mc) == nv(ms)
@@ -512,9 +512,8 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         # R2 = Inf. Regression: before the fix, patch_to_global returned
         # Inf/NaN and global_to_patch returned a ≈ 0 for every finite r, so
         # locate_point / interpolate_field were silently wrong on every
-        # compactified mesh (including make_compactified_shell_mesh).
-        for m in (make_compactified_shell_mesh(T, 1.0, 2; M_r = 3),
-                  make_radial_shell_mesh(T, 1.0, Inf, 2; M_r = 3),
+        # compactified (R2 = Inf) mesh.
+        for m in (make_shell_mesh(T, 1.0, Inf, 2; M_r = 3),
                   make_inflated_cube_mesh(T, 0.1, 0.3, Inf, 2))
             @test any(isinf, m.vertex_coords)
             for p in 1:npatches(m)
@@ -536,11 +535,11 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_two_ball_mesh: shape, kinds, conformity, det J" begin
+    @testset "make_two_hole_ball_mesh: shape, kinds, conformity, det J" begin
         R1 = 1.0; R2 = 40.0; d = 10.0; s = d / 2
         for (mode, npat) in ((:separated, 44), (:touching, 42))
             dd = mode === :touching ? 4.0 : d
-            m = make_two_ball_mesh(Float64, R1, R2, dd, 3;
+            m = make_two_hole_ball_mesh(Float64, R1, R2, dd, 3;
                                    A = 8.0, R_mid = 16.0,
                                    M_h = 2, M_b = 2, M_i = 2, M_s = 2, mode = mode)
             @test m isa Mesh{3, Float64}
@@ -587,9 +586,9 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_two_ball_mesh: hole spheres, outer sphere, round-trip" begin
+    @testset "make_two_hole_ball_mesh: hole spheres, outer sphere, round-trip" begin
         R1 = 1.0; R2 = 40.0; d = 10.0; s = d / 2
-        m = make_two_ball_mesh(Float64, R1, R2, d, 3;
+        m = make_two_hole_ball_mesh(Float64, R1, R2, d, 3;
                                A = 8.0, R_mid = 16.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         # face → its 4 local corner indices (gmsh hex), for ±x..±z.
         fc = ((1,4,8,5), (2,3,7,6), (1,2,6,5), (4,3,7,8), (1,2,3,4), (5,6,7,8))
@@ -624,9 +623,9 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         end
     end
 
-    @testset "make_two_ball_mesh: compactified, precision, errors" begin
+    @testset "make_two_hole_ball_mesh: compactified, precision, errors" begin
         # Compactified (R2 = Inf): i⁰ vertices at infinity; finite interior maps.
-        mc = make_two_ball_mesh(Float64, 1.0, Inf, 10.0, 3;
+        mc = make_two_hole_ball_mesh(Float64, 1.0, Inf, 10.0, 3;
                                 A = 8.0, R_mid = 16.0, M_h = 2, M_b = 2, M_i = 2, M_s = 2)
         @test npatches(mc) == 44
         @test any(isinf, mc.vertex_coords)
@@ -637,7 +636,7 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         # Float32 builds with positive orientation (frozen tables are precision-
         # independent — no floating-point comparison in the builder).
         for mode in (:separated, :touching)
-            mf = make_two_ball_mesh(Float32, 1.0f0, 100.0f0, mode === :touching ? 4.0f0 : 10.0f0, 3; mode)
+            mf = make_two_hole_ball_mesh(Float32, 1.0f0, 100.0f0, mode === :touching ? 4.0f0 : 10.0f0, 3; mode)
             @test mf isa Mesh{3, Float32}
             for e in 1:mf.Ne
                 _, J = element_point_and_jac(mf, e, SVector{3, Float32}(0.4f0, 0.55f0, 0.45f0))
@@ -645,11 +644,11 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
             end
         end
         # Error cases.
-        @test_throws ErrorException make_two_ball_mesh(Float64, 1.0, 40.0, 4.0, 3;
+        @test_throws ErrorException make_two_hole_ball_mesh(Float64, 1.0, 40.0, 4.0, 3;
                                                        L = 1.5, A = 8.0, R_mid = 16.0, mode = :touching)
-        @test_throws AssertionError make_two_ball_mesh(Float64, 1.0, 40.0, 1.5, 3;
+        @test_throws AssertionError make_two_hole_ball_mesh(Float64, 1.0, 40.0, 1.5, 3;
                                                        A = 8.0, R_mid = 16.0, mode = :touching)
-        @test_throws ErrorException make_two_ball_mesh(Float64, 1.0, 40.0, 10.0, 3;
+        @test_throws ErrorException make_two_hole_ball_mesh(Float64, 1.0, 40.0, 10.0, 3;
                                                        A = 8.0, R_mid = 16.0, mode = :bogus)
     end
 
