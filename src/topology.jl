@@ -41,11 +41,26 @@
 # replace its arrays with `MtlDeviceMatrix` (etc.) in one shot.
 # `Mesh{D, T}` (below) embeds a `MeshConnectivity{D, ...}` plus the
 # host-only vertex and patch metadata that the kernel never touches.
+#
+# The `neighbour` matrix is *sign-encoded* to carry the three possible
+# states of a face in one GPU-friendly array — a single `> 0` test
+# selects the conforming fast path:
+#
+#   * `neighbour[f, e] > 0` — conforming interior face. The value is the
+#       neighbour element id; `neighbour_face[f, e]` / `orientation[f, e]`
+#       are valid; `bdry[f, e] == 0`.
+#   * `neighbour[f, e] == 0` — domain boundary. The boundary tag is in
+#       `bdry[f, e]`; `neighbour_face` / `orientation` are unused.
+#   * `neighbour[f, e] < 0` — non-conforming face. `-neighbour[f, e]` is
+#       the 1-based row into the host-side `MortarTable` (`mesh.mortar`)
+#       whose CSR segments tile this face with its several differently-
+#       sized neighbours; `bdry[f, e] == 0`. The kernel never dereferences
+#       this — non-conforming coupling lives on the CPU for now.
 struct MeshConnectivity{D, MI, MI8}
-    neighbour      :: MI    # (2D, Ne)
-    neighbour_face :: MI8   # (2D, Ne)
-    orientation    :: MI8   # (2D, Ne)
-    bdry           :: MI8   # (2D, Ne)
+    neighbour      :: MI    # (2D, Ne)  >0 elem id; 0 boundary; <0 → mortar row
+    neighbour_face :: MI8   # (2D, Ne)  valid when neighbour > 0
+    orientation    :: MI8   # (2D, Ne)  valid when neighbour > 0
+    bdry           :: MI8   # (2D, Ne)  boundary tag when neighbour == 0
 end
 
 # Outer constructor for `MeshConnectivity{D}(args...)` that infers MI,
@@ -55,12 +70,79 @@ MeshConnectivity{D}(neighbour::MI, neighbour_face::MI8,
                     orientation::MI8, bdry::MI8) where {D, MI, MI8} =
     MeshConnectivity{D, MI, MI8}(neighbour, neighbour_face, orientation, bdry)
 
-"""
-    Mesh{D, T, MI, MI8}
+# ----- Non-conforming interfaces: mortar side-table ------------------
+#
+# A non-conforming face (`neighbour < 0`) abuts several differently-sized
+# neighbour element-faces. Each such overlap is one `MortarSegment`,
+# describing the shared rectangle in *face-local* parametric coordinates
+# `[0, 1]^(D-1)` on both the self (A) and neighbour (B) sides. The
+# rectangle is stored as exact rationals (numerator / denominator integer
+# tuples) so the overlap topology stays floating-point-free, matching the
+# integer-only dedup philosophy of `_skeleton_to_mesh`. Parametrised by
+# the tangent dimensionality `Dm1 = D - 1` (1 for `Mesh{2}` edges, 2 for
+# `Mesh{3}` quad faces; `Mesh{1}` point faces never go non-conforming).
 
-Conforming tensor-product element mesh in `D = 1, 2, 3` spatial
-dimensions, with `T`-typed vertex coordinates. The kernel-read
-connectivity arrays have concrete types `MI, MI8` (see below).
+"""
+    MortarSegment{Dm1}
+
+One overlap between a non-conforming element-face on the self (A) side and
+one of its differently-sized neighbour element-faces on the (B) side. The
+shared region is a rectangle in each side's face-local `[0, 1]^Dm1`
+parametric coordinates, stored as exact rationals
+`lo[t]/den[t] .. hi[t]/den[t]` per tangent axis `t`.
+
+* `nbr_elem` — global id of the neighbour element on the B side.
+* `nbr_face` — which face `1..2D` of `nbr_elem`.
+* `orientation` — D₁ (`Mesh{2}`) / D₄ (`Mesh{3}`) code relating A's tangent
+  axes to B's.
+* `a_lo, a_hi, den_a` — overlap rectangle in the A face's parametric coords.
+* `b_lo, b_hi, den_b` — the same overlap in the B face's parametric coords.
+"""
+struct MortarSegment{Dm1}
+    nbr_elem    :: Int32
+    nbr_face    :: Int8
+    orientation :: Int8
+    a_lo  :: NTuple{Dm1, Int32}
+    a_hi  :: NTuple{Dm1, Int32}
+    den_a :: NTuple{Dm1, Int32}
+    b_lo  :: NTuple{Dm1, Int32}
+    b_hi  :: NTuple{Dm1, Int32}
+    den_b :: NTuple{Dm1, Int32}
+end
+
+"""
+    MortarTable{Dm1}
+
+CSR store of the [`MortarSegment`](@ref)s of every non-conforming face in a
+mesh. A face with `neighbour[f, e] = -r` owns the segments
+`segments[rowptr[r] : rowptr[r+1] - 1]` (1-based, inclusive). An empty
+table (`rowptr == [1]`, no segments) denotes a fully conforming mesh. This
+is a host-only structure: the GPU never reads it.
+"""
+struct MortarTable{Dm1}
+    rowptr   :: Vector{Int32}
+    segments :: Vector{MortarSegment{Dm1}}
+end
+
+MortarTable{Dm1}() where {Dm1} =
+    MortarTable{Dm1}(Int32[1], MortarSegment{Dm1}[])
+
+"""
+    n_mortar_faces(mt::MortarTable) → Int
+
+Number of non-conforming faces recorded in the table (CSR row count).
+"""
+@inline n_mortar_faces(mt::MortarTable) = length(mt.rowptr) - 1
+
+"""
+    Mesh{D, T, MI, MI8, MT}
+
+Tensor-product element mesh in `D = 1, 2, 3` spatial dimensions, with
+`T`-typed vertex coordinates. Patches may join either conformingly or
+across **non-conforming block interfaces** (differently-resolved patch
+faces with hanging nodes); the latter are recorded in `mortar` and flagged
+by `neighbour < 0` in `conn` (see [`MeshConnectivity`](@ref)). The
+kernel-read connectivity arrays have concrete types `MI, MI8` (see below).
 
 # Type parameters
 
@@ -72,6 +154,9 @@ connectivity arrays have concrete types `MI, MI8` (see below).
   respectively). Parametrised so the connectivity may live on a GPU
   as `CuArray`, `MtlArray`, `ROCArray`, etc. while the host-only
   fields stay plain `Matrix`.
+* `MT` — concrete type of the host-only `mortar` table
+  (`MortarTable{D-1}`); kept as a parameter so the field type is
+  inferred rather than computed from `D`.
 
 # Fields
 
@@ -96,12 +181,15 @@ connectivity arrays have concrete types `MI, MI8` (see below).
 * `patch_element_offset :: Vector{Int}` of length `npatches + 1` —
   cumulative element offset per patch; element ids inside patch `p`
   occupy the range `(offset[p] + 1) : offset[p+1]`. Host-only.
+* `mortar :: MortarTable{D-1}` — non-conforming face overlaps, indexed
+  by `-neighbour` (see [`MortarTable`](@ref)). Empty for conforming
+  meshes. Host-only.
 
 The four patch fields enable `O(1)` analytic point location and
 analytic-Jacobian dispatch in `make_geometry` — kernels never read
 them.
 """
-struct Mesh{D, T, MI, MI8}
+struct Mesh{D, T, MI, MI8, MT}
     Ne                   :: Int
     conn                 :: MeshConnectivity{D, MI, MI8}
     vertex_coords        :: Matrix{T}
@@ -110,11 +198,11 @@ struct Mesh{D, T, MI, MI8}
     patch_idx            :: Matrix{Int32}
     patch_desc           :: Vector{PatchDesc{D, T}}
     patch_element_offset :: Vector{Int}
+    mortar               :: MT
 
-    # Primary constructor. Patch fields are keyword args with empty
-    # defaults for transition-period call sites that don't yet supply
-    # them; once all builders are updated (Phase 4) the defaults will
-    # be dropped.
+    # Primary constructor. The patch / mortar fields are keyword args
+    # with empty defaults; a conforming mesh leaves `mortar` empty. `MT`
+    # is inferred from the (possibly defaulted) `mortar` argument.
     function Mesh{D, T}(Ne::Int,
                         conn::MeshConnectivity{D, MI, MI8},
                         vertex_coords::Matrix{T},
@@ -123,14 +211,16 @@ struct Mesh{D, T, MI, MI8}
                         patch_idx::Matrix{Int32} = zeros(Int32, D, 0),
                         patch_desc::Vector{PatchDesc{D, T}} = PatchDesc{D, T}[],
                         patch_element_offset::Vector{Int} = Int[0],
+                        mortar::MortarTable = MortarTable{D - 1}(),
                         ) where {D, T, MI, MI8}
-        new{D, T, MI, MI8}(Ne, conn, vertex_coords, vertex_idx,
-                           patch_id, patch_idx, patch_desc,
-                           patch_element_offset)
+        new{D, T, MI, MI8, typeof(mortar)}(
+            Ne, conn, vertex_coords, vertex_idx,
+            patch_id, patch_idx, patch_desc,
+            patch_element_offset, mortar)
     end
 
-    # Back-compat constructor matching the old flat-field signature
-    # (used internally by `_skeleton_to_mesh` and friends).
+    # Flat-field convenience constructor (used internally by
+    # `_skeleton_to_mesh` and friends).
     function Mesh{D, T}(Ne::Int,
                         neighbour::MI, neighbour_face::MI8,
                         orientation::MI8, bdry::MI8,
@@ -140,13 +230,15 @@ struct Mesh{D, T, MI, MI8}
                         patch_idx::Matrix{Int32} = zeros(Int32, D, 0),
                         patch_desc::Vector{PatchDesc{D, T}} = PatchDesc{D, T}[],
                         patch_element_offset::Vector{Int} = Int[0],
+                        mortar::MortarTable = MortarTable{D - 1}(),
                         ) where {D, T, MI, MI8}
-        new{D, T, MI, MI8}(Ne,
-                           MeshConnectivity{D, MI, MI8}(neighbour, neighbour_face,
-                                                        orientation, bdry),
-                           vertex_coords, vertex_idx,
-                           patch_id, patch_idx, patch_desc,
-                           patch_element_offset)
+        new{D, T, MI, MI8, typeof(mortar)}(
+            Ne,
+            MeshConnectivity{D, MI, MI8}(neighbour, neighbour_face,
+                                         orientation, bdry),
+            vertex_coords, vertex_idx,
+            patch_id, patch_idx, patch_desc,
+            patch_element_offset, mortar)
     end
 end
 
@@ -158,6 +250,30 @@ meshes that haven't yet been populated with patch metadata
 (transition-period state).
 """
 @inline npatches(mesh::Mesh) = length(mesh.patch_desc)
+
+"""
+    is_conforming(mesh::Mesh) → Bool
+
+`true` when the mesh has no non-conforming faces, i.e. its `mortar` table
+is empty (equivalently, no `neighbour < 0` entries). All conforming-mesh
+fast paths and invariants apply.
+"""
+@inline is_conforming(mesh::Mesh) = n_mortar_faces(mesh.mortar) == 0
+
+"""
+    mortar_segments(mesh::Mesh, f::Integer, e::Integer)
+
+Return (a view of) the [`MortarSegment`](@ref)s tiling non-conforming face
+`f` of element `e`. Empty when the face is conforming or on the boundary
+(i.e. `neighbour[f, e] ≥ 0`).
+"""
+@inline function mortar_segments(mesh::Mesh, f::Integer, e::Integer)
+    nb = mesh.conn.neighbour[f, e]
+    nb < 0 || return @view mesh.mortar.segments[1:0]
+    r  = -Int(nb)
+    rp = mesh.mortar.rowptr
+    return @view mesh.mortar.segments[rp[r]:(rp[r + 1] - 1)]
+end
 
 # Convenience aliases for the three supported dimensions. **Deprecated**
 # — new code should prefer `Mesh{1}` / `Mesh{2}` / `Mesh{3}` directly.

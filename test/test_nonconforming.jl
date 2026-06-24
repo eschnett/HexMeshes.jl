@@ -1,0 +1,242 @@
+# Tests for non-conforming block interfaces: arbitrary p:q patch faces
+# with hanging nodes and a mortar overlap table. Covers the pure overlap
+# topology (`_face_overlaps`, `_orient_axes`, `_match_neighbour_vertex`)
+# and the end-to-end reference builders (`make_nonconforming_quad`,
+# `make_nonconforming_hex`).
+
+using HexMeshes
+using HexMeshes: Mesh, PatchDesc, PatchCubic, PatchShell, FaceLink, SkeletonMesh,
+                 boundary_link, interior_link, nonconforming_link,
+                 _skeleton_to_mesh, _face_overlaps, _axis_overlaps,
+                 _orient_axes, _match_neighbour_vertex, _neigh_tangent_cell,
+                 _neigh_tangent_vertex, _link_is_conforming,
+                 nv, n_mortar_faces, is_conforming, mortar_segments
+using Test
+
+# ---- Exact-rational helpers over a MortarSegment ----------------------
+_seg_rect_a(s) = ntuple(t -> (s.a_lo[t] // s.den_a[t], s.a_hi[t] // s.den_a[t]),
+                        length(s.den_a))
+_seg_rect_b(s) = ntuple(t -> (s.b_lo[t] // s.den_b[t], s.b_hi[t] // s.den_b[t]),
+                        length(s.den_b))
+_seg_area_a(s) = prod((s.a_hi[t] - s.a_lo[t]) // s.den_a[t]
+                      for t in 1:length(s.den_a))
+_seg_in_unit(s) = all(0 <= s.a_lo[t] <= s.a_hi[t] <= s.den_a[t] &&
+                      0 <= s.b_lo[t] <= s.b_hi[t] <= s.den_b[t]
+                      for t in 1:length(s.den_a))
+
+# Full invariant battery on a built non-conforming mesh.
+function check_nonconforming_invariants(m::Mesh{D}) where {D}
+    nf = 2 * D
+
+    # (a) Every non-conforming face's segments exactly tile its [0,1]^(D-1):
+    #     areas sum to 1, each rect lies in the unit cube, neighbour
+    #     element-faces are distinct, and bdry/neighbour states are
+    #     mutually exclusive and exhaustive.
+    for e in 1:m.Ne, f in 1:nf
+        nb = m.conn.neighbour[f, e]
+        bd = m.conn.bdry[f, e]
+        # exactly one of: interior (>0), boundary (==0 & bd≠0), mortar (<0)
+        @test (nb > 0) + (nb == 0 && bd != 0) + (nb < 0) == 1
+        nb < 0 || continue
+        segs = mortar_segments(m, f, e)
+        @test !isempty(segs)
+        @test all(_seg_in_unit, segs)
+        @test sum(_seg_area_a, segs) == 1            # exact rational tiling
+        nbrs = [(Int(s.nbr_elem), Int(s.nbr_face)) for s in segs]
+        @test length(unique(nbrs)) == length(nbrs)   # no double cover
+    end
+
+    # (b) Overlap symmetry: A→B segment ⇒ matching B→A segment with the
+    #     two parametric rectangles swapped.
+    for e in 1:m.Ne, f in 1:nf
+        m.conn.neighbour[f, e] < 0 || continue
+        for s in mortar_segments(m, f, e)
+            back = mortar_segments(m, Int(s.nbr_face), Int(s.nbr_elem))
+            @test any(b -> Int(b.nbr_elem) == e && Int(b.nbr_face) == f &&
+                           _seg_rect_b(b) == _seg_rect_a(s) &&
+                           _seg_rect_a(b) == _seg_rect_b(s), back)
+        end
+    end
+
+    # (c) Vertex bookkeeping: every id 1..nv is referenced, and no two
+    #     distinct ids share a physical location (dedup neither missed a
+    #     merge nor invented a duplicate).
+    @test Set(vec(m.vertex_idx)) == Set(1:nv(m))
+    coords = [Tuple(m.vertex_coords[:, v]) for v in 1:nv(m)]
+    @test length(unique(coords)) == nv(m)
+
+    # (d) Geometry: no inverted/degenerate elements.
+    q = mesh_quality(m)
+    @test q.n_inverted == 0
+    @test q.min_scaled_jacobian > 0
+    return q
+end
+
+@testset "non-conforming interfaces" begin
+
+    # ---- Pure overlap topology -------------------------------------
+    @testset "overlap topology (pure)" begin
+        # Per-axis overlaps tile both partitions exactly.
+        for MtA in 1:6, MtB in 1:6
+            ov = _axis_overlaps(MtA, MtB)
+            for ac in 1:MtA
+                segs = sort([(o[3], o[4]) for o in ov if o[1] == ac])
+                @test segs[1][1] == 0 && segs[end][2] == MtB
+                @test all(segs[k][2] == segs[k + 1][1] for k in 1:length(segs) - 1)
+            end
+            for bc in 1:MtB
+                segs = sort([(o[5], o[6]) for o in ov if o[2] == bc])
+                @test segs[1][1] == 0 && segs[end][2] == MtA
+                @test all(segs[k][2] == segs[k + 1][1] for k in 1:length(segs) - 1)
+            end
+        end
+
+        # Equal resolution reproduces the conforming neighbour map and
+        # vertex map for every orientation (D=2 and D=3).
+        for o in 0:1, Mt in (1, 2, 5)
+            for k in 0:Mt
+                @test _match_neighbour_vertex((k,), (Mt,), (Mt,), o) ==
+                      _neigh_tangent_vertex(o, (k,), (Mt,))
+            end
+            for ov in _face_overlaps((Mt,), (Mt,), o)
+                @test ov.a_lo == (0,) && ov.a_hi == ov.den_a
+                @test ov.b_cell == _neigh_tangent_cell(o, ov.a_cell, (Mt,))
+            end
+        end
+        for o in 0:7, Mt1 in (1, 2, 3), Mt2 in (1, 2, 3)
+            perm, _ = _orient_axes(o, Val(2))
+            Mt_A = (Mt1, Mt2)
+            Mt_B = (Mt_A[findfirst(==(1), perm)], Mt_A[findfirst(==(2), perm)])
+            for k1 in 0:Mt1, k2 in 0:Mt2
+                @test _match_neighbour_vertex((k1, k2), Mt_A, Mt_B, o) ==
+                      _neigh_tangent_vertex(o, (k1, k2), Mt_A)
+            end
+            for ov in _face_overlaps(Mt_A, Mt_B, o)
+                @test ov.a_lo == (0, 0) && ov.a_hi == ov.den_a
+                @test ov.b_cell == _neigh_tangent_cell(o, ov.a_cell, Mt_A)
+            end
+        end
+    end
+
+    # ---- 2D reference builder --------------------------------------
+    @testset "make_nonconforming_quad" begin
+        # Conforming degenerate case (equal resolution).
+        mc = make_nonconforming_quad(Float64, 2, 3, 3)
+        @test is_conforming(mc)
+        @test n_mortar_faces(mc.mortar) == 0
+        @test !any(<(0), mc.conn.neighbour)
+        check_nonconforming_invariants(mc)
+
+        # Genuinely non-conforming, various ratios (incl. coprime).
+        for (Mx, MyL, MyR) in ((1, 2, 3), (1, 1, 2), (2, 4, 6), (1, 3, 5), (2, 3, 7))
+            m = make_nonconforming_quad(Float64, Mx, MyL, MyR)
+            @test !is_conforming(m)
+            @test m.Ne == Mx * MyL + Mx * MyR
+            g = gcd(MyL, MyR)
+            @test nv(m) == (Mx + 1) * (MyL + 1) + (Mx + 1) * (MyR + 1) - (g + 1)
+            # non-conforming faces = element-faces on each side of the seam
+            @test n_mortar_faces(m.mortar) == MyL + MyR
+            q = check_nonconforming_invariants(m)
+            @test q.min_scaled_jacobian == 1.0   # axis-aligned boxes
+        end
+    end
+
+    # ---- 3D reference builder --------------------------------------
+    @testset "make_nonconforming_hex" begin
+        mc = make_nonconforming_hex(Float64, 2, 2, 2)
+        @test is_conforming(mc)
+        check_nonconforming_invariants(mc)
+
+        for (Mx, ML, MR) in ((1, 2, 3), (1, 1, 2), (1, 2, 4), (1, 3, 5))
+            m = make_nonconforming_hex(Float64, Mx, ML, MR)
+            @test !is_conforming(m)
+            @test m.Ne == Mx * ML^2 + Mx * MR^2
+            @test n_mortar_faces(m.mortar) == ML^2 + MR^2
+            # corner dedup: shared face coincidences = (g+1)^2 grid points
+            g = gcd(ML, MR)
+            @test nv(m) == (Mx + 1) * (ML + 1)^2 + (Mx + 1) * (MR + 1)^2 - (g + 1)^2
+            q = check_nonconforming_invariants(m)
+            @test q.min_scaled_jacobian == 1.0
+        end
+    end
+
+    # ---- 3D shared-edge unification (valence ≥ 3) ------------------
+    # Patches meeting only along an edge (sharing no face) must still
+    # have their coincident hanging-edge nodes deduplicated. The
+    # `no-duplicate-coordinate` invariant in the checker is the key test.
+    @testset "3D shared-edge junctions" begin
+        cub(dx, x0, x1) = PatchDesc(PatchCubic{3, Float64}(dx, x0, x1))
+
+        # Valence-3: A (coarse) shares non-conforming faces with B and C;
+        # B and C meet only along the edge (x=1, z=1).
+        A = cub((1, 2, 1), (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+        B = cub((1, 3, 1), (1.0, 0.0, 0.0), (2.0, 1.0, 1.0))
+        C = cub((1, 3, 1), (0.0, 0.0, 1.0), (1.0, 1.0, 2.0))
+        f3 = Matrix{FaceLink}(undef, 6, 3)
+        for q in 1:3, f in 1:6; f3[f, q] = boundary_link(f); end
+        f3[2, 1] = nonconforming_link(2, 1, 0)   # A+x ↔ B−x
+        f3[6, 1] = nonconforming_link(3, 5, 0)   # A+z ↔ C−z
+        f3[1, 2] = nonconforming_link(1, 2, 0)
+        f3[5, 3] = nonconforming_link(1, 6, 0)
+        m3 = _skeleton_to_mesh(SkeletonMesh{3, Float64}([A, B, C], f3))
+        @test !is_conforming(m3)
+        check_nonconforming_invariants(m3)
+
+        # Valence-4: four patches around the edge (x=1, z=1) at distinct
+        # resolutions (2,3,3,4). The diagonal pair A,D meet only at the
+        # edge and share the fraction 1/2 (= 2/4) hanging node.
+        A4 = cub((1, 2, 1), (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
+        B4 = cub((1, 3, 1), (1.0, 0.0, 0.0), (2.0, 1.0, 1.0))
+        C4 = cub((1, 3, 1), (0.0, 0.0, 1.0), (1.0, 1.0, 2.0))
+        D4 = cub((1, 4, 1), (1.0, 0.0, 1.0), (2.0, 1.0, 2.0))
+        f4 = Matrix{FaceLink}(undef, 6, 4)
+        for q in 1:4, f in 1:6; f4[f, q] = boundary_link(f); end
+        f4[2, 1] = nonconforming_link(2, 1, 0)   # A+x ↔ B−x
+        f4[1, 2] = nonconforming_link(1, 2, 0)
+        f4[6, 1] = nonconforming_link(3, 5, 0)   # A+z ↔ C−z
+        f4[5, 3] = nonconforming_link(1, 6, 0)
+        f4[6, 2] = nonconforming_link(4, 5, 0)   # B+z ↔ D−z
+        f4[5, 4] = nonconforming_link(2, 6, 0)
+        f4[2, 3] = nonconforming_link(4, 1, 0)   # C+x ↔ D−x
+        f4[1, 4] = nonconforming_link(3, 2, 0)
+        m4 = _skeleton_to_mesh(SkeletonMesh{3, Float64}([A4, B4, C4, D4], f4))
+        @test !is_conforming(m4)
+        check_nonconforming_invariants(m4)
+        # The shared fraction-1/2 node of A and D is deduplicated: the
+        # physical point (1, 1/2, 1) occurs exactly once.
+        @test count(v -> Tuple(m4.vertex_coords[:, v]) == (1.0, 0.5, 1.0),
+                    1:nv(m4)) == 1
+    end
+
+    # ---- Curved interface ------------------------------------------
+    # Two 2D shell sectors stacked radially, sharing the circle r=2 at
+    # different angular resolutions. The integer/rational dedup is
+    # coordinate-agnostic, so curved corners coincide exactly and hanging
+    # nodes lie on the shared arc. (The O(h²) coarse-chord vs fine-arc gap
+    # is a solver/mortar concern, deferred.)
+    @testset "curved (shell) interface" begin
+        inner = PatchDesc(PatchShell{2, Float64}((2, 3), Int8(1),
+                          0.0, 1.0, -1.0, 1.0, 0.0, 0.0, 1.0, 2.0))
+        outer = PatchDesc(PatchShell{2, Float64}((2, 5), Int8(1),
+                          0.0, 1.0, -1.0, 1.0, 0.0, 0.0, 2.0, 3.0))
+        faces = Matrix{FaceLink}(undef, 4, 2)
+        for q in 1:2, f in 1:4; faces[f, q] = boundary_link(f); end
+        faces[2, 1] = nonconforming_link(2, 1, 0)
+        faces[1, 2] = nonconforming_link(1, 2, 0)
+        m = _skeleton_to_mesh(SkeletonMesh{2, Float64}([inner, outer], faces))
+        @test !is_conforming(m)
+        check_nonconforming_invariants(m)
+        # Hanging nodes lie on the shared circle r = 2; corners dedup to a
+        # single shared vertex each (inner 4 + outer 6 − 2 = 8 on the arc).
+        on_arc = count(v -> isapprox(hypot(m.vertex_coords[:, v]...), 2.0;
+                                     atol = 1e-9), 1:nv(m))
+        @test on_arc == 8
+    end
+
+    # ---- Precision robustness --------------------------------------
+    @testset "Float32" begin
+        m = make_nonconforming_quad(Float32, 1, 2, 3)
+        @test !is_conforming(m)
+        check_nonconforming_invariants(m)
+    end
+end

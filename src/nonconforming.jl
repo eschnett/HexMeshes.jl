@@ -1,0 +1,176 @@
+# ----------------------------------------------------------------------
+# Non-conforming block interfaces: exact rational face-overlap topology.
+#
+# When two patches share a face at *different* tangent resolutions
+# (arbitrary p:q), their element-faces only line up at shared corners and
+# at common rational tangent fractions. This file computes, with
+# integer-only arithmetic, how each self-side (A) element-face overlaps
+# the differently-sized neighbour-side (B) element-faces — the data that
+# populates the mesh's `MortarTable` (see `topology.jl`).
+#
+# Everything here is build-time host code; no floating point is
+# load-bearing, matching the dedup philosophy of `_skeleton_to_mesh`.
+# ----------------------------------------------------------------------
+
+# ----- Exact rational comparison on (num, den) with den > 0 -----------
+
+@inline _frac_lt(n1::Integer, d1::Integer, n2::Integer, d2::Integer) =
+    n1 * d2 < n2 * d1
+@inline _frac_eq(n1::Integer, d1::Integer, n2::Integer, d2::Integer) =
+    n1 * d2 == n2 * d1
+
+# ----- Orientation as a per-tangent-axis permutation + flip -----------
+#
+# The face-orientation group element `o` acts on the unit face square by
+# permuting and/or reflecting its tangent axes — independent of
+# resolution. `_orient_axes(o, Val(Dm1))` decomposes `o` into, *indexed
+# by the self (A) tangent axis* `t`:
+#
+#   * `perm[t]` — the neighbour (B) tangent axis that A-axis `t` maps to.
+#   * `flip[t]` — whether the coordinate direction reverses along it.
+#
+# These mirror the integer cell maps `_neigh_p_cell` (D₁) and
+# `_neigh_pq_cell` (D₄) in `skeleton.jl`; the equivalence is checked in
+# the tests by reproducing the conforming neighbour for equal resolution.
+
+@inline _orient_axes(o::Integer, ::Val{1}) = ((1,), (o != 0,))
+
+@inline function _orient_axes(o::Integer, ::Val{2})
+    if     o == 0;  return ((1, 2), (false, false))
+    elseif o == 1;  return ((2, 1), (true,  false))
+    elseif o == 2;  return ((1, 2), (true,  true ))
+    elseif o == 3;  return ((2, 1), (false, true ))
+    elseif o == 4;  return ((1, 2), (true,  false))
+    elseif o == 5;  return ((2, 1), (false, false))
+    elseif o == 6;  return ((1, 2), (false, true ))
+    else            return ((2, 1), (true,  true ))
+    end
+end
+
+# Inverse permutation of a length-`Dm1` permutation tuple.
+@inline function _inv_perm(perm::NTuple{Dm1, Int}) where {Dm1}
+    ntuple(Val(Dm1)) do j
+        t = 0
+        for s in 1:Dm1
+            perm[s] == j && (t = s)
+        end
+        t
+    end
+end
+
+# ----- Per-axis overlap of two equal-extent partitions ----------------
+#
+# Along one tangent axis the self face is cut into `MtA` equal cells and
+# the neighbour face (in the *A coordinate direction*, i.e. flip handled
+# by the caller) into `MtB` equal cells. Returns one entry per overlapping
+# (A-cell, B-cell) pair as
+#
+#   (ac, bc, a_lo, a_hi, b_lo, b_hi)
+#
+# where `a_lo/a_hi` are the overlap in A-cell `ac`'s element-local `[0,1]`
+# with denominator `MtB`, and `b_lo/b_hi` the same in B-cell `bc`'s local
+# `[0,1]` with denominator `MtA`. All exact integers.
+function _axis_overlaps(MtA::Int, MtB::Int)
+    out = NTuple{6, Int}[]
+    for ac in 1:MtA, bc in 1:MtB
+        # Overlap of [(ac-1)/MtA, ac/MtA] and [(bc-1)/MtB, bc/MtB],
+        # tested over the common denominator MtA*MtB.
+        lo = max((ac - 1) * MtB, (bc - 1) * MtA)
+        hi = min(ac * MtB, bc * MtA)
+        hi > lo || continue
+        a_lo = max(0,   (bc - 1) * MtA - (ac - 1) * MtB)   # / MtB
+        a_hi = min(MtB,  bc      * MtA - (ac - 1) * MtB)   # / MtB
+        b_lo = max(0,   (ac - 1) * MtB - (bc - 1) * MtA)   # / MtA
+        b_hi = min(MtA,  ac      * MtB - (bc - 1) * MtA)   # / MtA
+        push!(out, (ac, bc, a_lo, a_hi, b_lo, b_hi))
+    end
+    return out
+end
+
+# ----- Whole-face overlap enumeration ---------------------------------
+#
+# Pure topology: given the self / neighbour tangent dims `Mt_A`, `Mt_B`
+# (each `NTuple{Dm1, Int}`, in their own axis order) and the orientation
+# `o`, return every element-face overlap as a NamedTuple
+#
+#   (a_cell, b_cell,
+#    a_lo, a_hi, den_a,     # self-side rect, in A tangent-axis order
+#    b_lo, b_hi, den_b)     # neigh-side rect, in B tangent-axis order
+#
+# with `a_cell` a 1-indexed self tangent-cell tuple and `b_cell` the
+# 1-indexed neighbour tangent-cell tuple (B axis order). For a conforming
+# link (`Mt_A == Mt_B` up to the orientation's axis permutation) this
+# yields exactly one full-face overlap per self cell whose `b_cell` equals
+# the conforming neighbour `_neigh_tangent_cell(o, ., Mt_A)`.
+function _face_overlaps(Mt_A::NTuple{Dm1, Int}, Mt_B::NTuple{Dm1, Int},
+                        o::Integer) where {Dm1}
+    perm, flip = _orient_axes(o, Val(Dm1))
+    invp = _inv_perm(perm)
+    # Per A-axis overlaps; B count along A-axis t is Mt_B[perm[t]].
+    per_axis = ntuple(t -> _axis_overlaps(Mt_A[t], Mt_B[perm[t]]), Val(Dm1))
+
+    out = NamedTuple[]
+    for combo in Iterators.product(per_axis...)
+        # combo[t] = (ac, bc, a_lo, a_hi, b_lo, b_hi) for A-axis t,
+        # with bc / b_lo / b_hi expressed in the A coordinate direction.
+        a_cell = ntuple(t -> combo[t][1], Val(Dm1))
+        a_lo   = ntuple(t -> combo[t][3], Val(Dm1))
+        a_hi   = ntuple(t -> combo[t][4], Val(Dm1))
+        den_a  = ntuple(t -> Mt_B[perm[t]], Val(Dm1))
+
+        # Re-express the neighbour side in B's own axis order, applying
+        # the per-axis flip (reverse cell index and local interval).
+        b_cell = ntuple(Val(Dm1)) do j
+            t   = invp[j]
+            bcA = combo[t][2]
+            flip[t] ? (Mt_B[j] + 1 - bcA) : bcA
+        end
+        b_lo = ntuple(Val(Dm1)) do j
+            t = invp[j]
+            flip[t] ? (Mt_A[t] - combo[t][6]) : combo[t][5]
+        end
+        b_hi = ntuple(Val(Dm1)) do j
+            t = invp[j]
+            flip[t] ? (Mt_A[t] - combo[t][5]) : combo[t][6]
+        end
+        den_b = ntuple(j -> Mt_A[invp[j]], Val(Dm1))
+
+        push!(out, (a_cell = a_cell, b_cell = b_cell,
+                    a_lo = a_lo, a_hi = a_hi, den_a = den_a,
+                    b_lo = b_lo, b_hi = b_hi, den_b = den_b))
+    end
+    return out
+end
+
+# ----- Hanging-node matching ------------------------------------------
+#
+# Map a self (A) face vertex — 0-indexed tangent tuple `k` with
+# `k[t] ∈ 0..Mt_A[t]` — to the *coincident* neighbour (B) face vertex, or
+# return `nothing` if it is a hanging node (no B grid point lands there).
+# Exact integer test: the B-frame fraction `num/Mt_A[t]` must equal some
+# `j/Mt_B[perm[t]]`, i.e. `Mt_A[t] ∣ num·Mt_B[perm[t]]`. Returns the
+# coincident B vertex as a 0-indexed tangent tuple in B axis order.
+#
+# For a conforming link (equal resolution) every vertex matches and the
+# result equals `_neigh_tangent_vertex(o, k, Mt_A)`.
+function _match_neighbour_vertex(k::NTuple{Dm1, Int}, Mt_A::NTuple{Dm1, Int},
+                                 Mt_B::NTuple{Dm1, Int}, o::Integer) where {Dm1}
+    perm, flip = _orient_axes(o, Val(Dm1))
+    invp = _inv_perm(perm)
+    jvals = ntuple(Val(Dm1)) do t
+        num  = flip[t] ? (Mt_A[t] - k[t]) : k[t]   # B-frame numerator / Mt_A[t]
+        prod = num * Mt_B[perm[t]]
+        (prod % Mt_A[t] == 0) ? (prod ÷ Mt_A[t]) : -1
+    end
+    any(==(-1), jvals) && return nothing
+    return ntuple(j -> jvals[invp[j]], Val(Dm1))   # reorder to B axis order
+end
+
+# Is this link conforming? Equal resolution along every shared axis (under
+# the orientation's permutation) — the case the dense fast path handles.
+@inline function _link_is_conforming(Mt_A::NTuple{Dm1, Int},
+                                     Mt_B::NTuple{Dm1, Int},
+                                     o::Integer) where {Dm1}
+    perm, _ = _orient_axes(o, Val(Dm1))
+    all(ntuple(t -> Mt_A[t] == Mt_B[perm[t]], Val(Dm1)))
+end

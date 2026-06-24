@@ -53,6 +53,10 @@ include("topology.jl")
 # `_skeleton_to_mesh`, the per-patch parametric vertex map
 # `_patch_vertex_position`, and the direction vectors. Internal-only.
 include("skeleton.jl")
+# Non-conforming block interfaces: exact rational element-face overlap
+# topology (`_face_overlaps`, `_axis_overlaps`, orientation decomposition)
+# feeding the `MortarTable`. Internal-only.
+include("nonconforming.jl")
 # Analytic per-element position + Jacobian for `Inflation` / `Shell`
 # patches (both 2D and 3D); used by downstream `make_geometry`.
 include("patch_jacobian.jl")
@@ -88,6 +92,9 @@ include("annulus.jl")
 include("two_hole.jl")
 # 3D `make_two_ball_mesh` (ball with two spherical holes; binary excision).
 include("two_ball.jl")
+# Reference builders for non-conforming block interfaces
+# (`make_nonconforming_quad`, `make_nonconforming_hex`).
+include("nonconforming_builders.jl")
 # 2D host-side queries + 2D analytic patch maps.
 include("queries_2d.jl")
 # Host-side Jacobian-based mesh-quality diagnostics (`mesh_quality`).
@@ -96,6 +103,8 @@ include("quality.jl")
 export
     # Topology
     Mesh, LineMesh, QuadMesh, HexMesh, MeshConnectivity, nv, npatches,
+    # Non-conforming interfaces
+    MortarSegment, MortarTable, n_mortar_faces, is_conforming, mortar_segments,
     # Patch-descriptor types + the dimension-neutral PatchKind enum.
     # `Cubic` / `Wedge` / `Inflation` / `Shell` are the four geometric
     # families a `PatchDesc{D, T}` may carry; constructors take one of
@@ -120,6 +129,8 @@ export
     make_two_hole_mesh,
     make_cubed_cube_mesh, make_inflated_cube_mesh, make_two_ball_mesh,
     make_radial_shell_mesh, make_compactified_shell_mesh,
+    # Non-conforming reference builders
+    make_nonconforming_quad, make_nonconforming_hex,
     # Host-side queries
     element_vertices, locate_point, invert_element_map, interpolate_field,
     default_tol,

@@ -306,9 +306,10 @@ end
 # ----- Internal skeleton types ---------------------------------------
 
 # `FaceLink` describes one entry in a skeleton's `(2D, npatches)`
-# face-connectivity table. Three flavours selected by `kind`:
-#   * `InteriorLink`  — neighbouring patch face; vertices on the seam
-#                        are *deduplicated* with the neighbour.
+# face-connectivity table. Four flavours selected by `kind`:
+#   * `InteriorLink`  — neighbouring patch face at *equal* tangent
+#                        resolution; vertices on the seam are
+#                        *deduplicated* with the neighbour.
 #   * `BoundaryLink`  — domain boundary; tagged with `boundary_tag`.
 #   * `PeriodicLink`  — topological link to (neigh_patch, neigh_face)
 #                        *without* vertex deduplication. Used to wire
@@ -319,10 +320,22 @@ end
 #                        indistinguishable from an interior face
 #                        (`bdry == 0`, `neighbour` points across the
 #                        seam).
+#   * `NonConformingLink` — neighbouring patch face at a *different*
+#                        tangent resolution (arbitrary p:q). Only the
+#                        vertices that coincide at common rational
+#                        tangent fractions are deduplicated; the rest are
+#                        hanging nodes. The element faces overlap via a
+#                        `MortarTable` and the face is flagged
+#                        `neighbour < 0`. An `InteriorLink` is the special
+#                        case of a `NonConformingLink` with equal
+#                        resolution and identity/flip orientation; the
+#                        builder may down-convert to the dense conforming
+#                        path when it detects this.
 @enum FaceLinkKind::Int8 begin
-    InteriorLink = 1
-    BoundaryLink = 2
-    PeriodicLink = 3
+    InteriorLink      = 1
+    BoundaryLink      = 2
+    PeriodicLink      = 3
+    NonConformingLink = 4
 end
 
 struct FaceLink
@@ -339,6 +352,8 @@ boundary_link(tag::Integer) =
     FaceLink(BoundaryLink, 0, 0, Int8(0), Int8(tag))
 periodic_link(np::Integer, nf::Integer, o::Integer) =
     FaceLink(PeriodicLink, Int(np), Int(nf), Int8(o), Int8(0))
+nonconforming_link(np::Integer, nf::Integer, o::Integer) =
+    FaceLink(NonConformingLink, Int(np), Int(nf), Int8(o), Int8(0))
 
 """
     SkeletonMesh{D, T}
@@ -632,26 +647,96 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
         return
     end
 
-    # --- Walk every interior face link once. The `(p, f) < (p2, f2)`
+    # --- Walk every shared face link once. The `(p, f) < (p2, f2)`
     # guard processes each pair exactly once even when the skeleton
     # lists both halves (which it normally does, for symmetry).
+    #
+    # `InteriorLink` shares equal resolution: every seam vertex is
+    # deduplicated. `NonConformingLink` shares arbitrary p:q: only the
+    # vertices that coincide at common rational tangent fractions are
+    # deduplicated (`_match_neighbour_vertex`); the rest are hanging nodes
+    # that keep their own canonical id. For an equal-resolution
+    # `NonConformingLink` the latter reduces to the former.
     nfaces = 2 * D
     for p in 1:n_patches, f in 1:nfaces
         link = skel.faces[f, p]
-        link.kind === InteriorLink || continue
+        (link.kind === InteriorLink || link.kind === NonConformingLink) || continue
         p2 = link.neigh_patch
         f2 = link.neigh_face
         ((p, f) < (p2, f2)) || continue
-        o   = Int(link.orientation)
-        d   = dims(skel.patches[p])
-        d2  = dims(skel.patches[p2])
-        Mt  = _face_tangent_dims(f, d)     # NTuple{D-1, Int}
-        for tangent in Iterators.product(ntuple(t -> 0:Mt[t], Val(D - 1))...)
-            idx1 = _face_vert_to_idx(f, tangent, d)
-            tangent2 = _neigh_tangent_vertex(o, tangent, Mt)
-            idx2 = _face_vert_to_idx(f2, tangent2, d2)
-            uf_union!(_vid(p, idx1, d, vert_offs),
-                      _vid(p2, idx2, d2, vert_offs))
+        o    = Int(link.orientation)
+        d    = dims(skel.patches[p])
+        d2   = dims(skel.patches[p2])
+        Mt_A = _face_tangent_dims(f, d)     # NTuple{D-1, Int}
+        if link.kind === InteriorLink
+            for tangent in Iterators.product(ntuple(t -> 0:Mt_A[t], Val(D - 1))...)
+                idx1 = _face_vert_to_idx(f, tangent, d)
+                tangent2 = _neigh_tangent_vertex(o, tangent, Mt_A)
+                idx2 = _face_vert_to_idx(f2, tangent2, d2)
+                uf_union!(_vid(p, idx1, d, vert_offs),
+                          _vid(p2, idx2, d2, vert_offs))
+            end
+        else
+            Mt_B = _face_tangent_dims(f2, d2)
+            for tangent in Iterators.product(ntuple(t -> 0:Mt_A[t], Val(D - 1))...)
+                tangent2 = _match_neighbour_vertex(tangent, Mt_A, Mt_B, o)
+                tangent2 === nothing && continue   # hanging node — no union
+                idx1 = _face_vert_to_idx(f, tangent, d)
+                idx2 = _face_vert_to_idx(f2, tangent2, d2)
+                uf_union!(_vid(p, idx1, d, vert_offs),
+                          _vid(p2, idx2, d2, vert_offs))
+            end
+        end
+    end
+
+    # --- Shared-edge unification (D = 3 only) ------------------------
+    # A non-conforming face also subdivides the coarse edges on its
+    # boundary. Two patches can meet *only* along such an edge (sharing no
+    # face) — e.g. the four/three patches around an extraordinary edge —
+    # in which case the face-link union-find above never sees their
+    # coincident hanging-edge nodes and would give them distinct ids.
+    #
+    # Identify each shared patch edge by its two endpoints' *already
+    # deduplicated* canonical roots (corners always coincide via face
+    # links). Within one such edge, two interior vertices coincide iff
+    # they sit at the same exact rational position measured from the
+    # lower-rooted endpoint — an integer cross-multiply, no coordinates.
+    #
+    # Only needed when hanging nodes exist: in a conforming mesh diagonal
+    # patches are already unified transitively through shared faces, so a
+    # fully conforming build skips this pass entirely.
+    has_nonconforming = any(l -> l.kind === NonConformingLink, skel.faces)
+    if D == 3 && has_nonconforming
+        # endpoint-root pair → (reduced fraction-from-low) → representative vid
+        edge_groups = Dict{Tuple{Int, Int},
+                           Dict{Tuple{Int, Int}, Int}}()
+        for p in 1:n_patches
+            d = dims(skel.patches[p])
+            for ea in 1:3                      # axis the edge runs along
+                a1, a2 = ea == 1 ? (2, 3) : ea == 2 ? (1, 3) : (1, 2)
+                for hi1 in (false, true), hi2 in (false, true)
+                    f1 = hi1 ? d[a1] : 0
+                    f2 = hi2 ? d[a2] : 0
+                    M  = d[ea]
+                    edge_idx(k) = ntuple(a -> a == ea ? k :
+                                              (a == a1 ? f1 : f2), Val(3))
+                    v0 = uf_find(_vid(p, edge_idx(0), d, vert_offs))
+                    v1 = uf_find(_vid(p, edge_idx(M), d, vert_offs))
+                    v0 == v1 && continue       # degenerate (cannot happen)
+                    low_first = v0 < v1
+                    key = low_first ? (v0, v1) : (v1, v0)
+                    byfrac = get!(() -> Dict{Tuple{Int, Int}, Int}(),
+                                  edge_groups, key)
+                    for k in 0:M
+                        vid = _vid(p, edge_idx(k), d, vert_offs)
+                        num = low_first ? k : (M - k)
+                        g   = gcd(num, M)       # gcd(0, M) == M ⇒ (0, 1)
+                        frac = (num ÷ g, M ÷ g)
+                        rep = get(byfrac, frac, 0)
+                        rep == 0 ? (byfrac[frac] = vid) : uf_union!(rep, vid)
+                    end
+                end
+            end
         end
     end
 
@@ -687,6 +772,28 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
     end
     @assert all(written)
 
+    # --- Non-conforming face overlaps (mortar) -----------------------
+    # Precompute, per genuinely non-conforming link `(p, f)`, the element-
+    # face overlaps bucketed by self tangent-cell. Equal-resolution
+    # `NonConformingLink`s are *not* recorded here — they take the dense
+    # conforming path below ("actually conforming" auto-detection).
+    nc_overlaps = Dict{Tuple{Int, Int}, Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}}()
+    for p in 1:n_patches, f in 1:nfaces
+        link = skel.faces[f, p]
+        link.kind === NonConformingLink || continue
+        d    = dims(skel.patches[p])
+        d2   = dims(skel.patches[link.neigh_patch])
+        Mt_A = _face_tangent_dims(f, d)
+        Mt_B = _face_tangent_dims(link.neigh_face, d2)
+        o    = Int(link.orientation)
+        _link_is_conforming(Mt_A, Mt_B, o) && continue
+        bucket = Dict{NTuple{D - 1, Int}, Vector{NamedTuple}}()
+        for ov in _face_overlaps(Mt_A, Mt_B, o)
+            push!(get!(() -> NamedTuple[], bucket, ov.a_cell), ov)
+        end
+        nc_overlaps[(p, f)] = bucket
+    end
+
     # --- Per-element tables ------------------------------------------
     ncorners      = 2^D
     vertex_idx    = Matrix{Int}(undef, ncorners, Ne)
@@ -697,6 +804,12 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
 
     patch_id  = Vector{Int32}(undef, Ne)
     patch_idx = Matrix{Int32}(undef, D, Ne)
+
+    # Mortar CSR accumulators: a non-conforming face gets `neighbour < 0`
+    # holding `-row`, with row `r`'s segments at
+    # `segments[rowptr[r] : rowptr[r+1]-1]`.
+    mortar_segments = MortarSegment{D - 1}[]
+    mortar_rowptr   = Int32[1]
 
     OPP = _opposite_face(Val(D))
     corners = _gmsh_corners(Val(D))
@@ -738,7 +851,28 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
                     link = skel.faces[f, p]
                     if link.kind === BoundaryLink
                         bdry[f, e] = link.boundary_tag
+                    elseif haskey(nc_overlaps, (p, f))
+                        # Non-conforming face: emit one mortar segment per
+                        # overlapping neighbour element-face; flag with
+                        # `neighbour < 0` pointing at the CSR row.
+                        p2 = link.neigh_patch
+                        f2 = link.neigh_face
+                        o  = Int(link.orientation)
+                        d2 = dims(skel.patches[p2])
+                        act = _face_cell_to_tangent(f, cidx)
+                        for ov in nc_overlaps[(p, f)][act]
+                            cidx2 = _face_cell_to_idx(f2, ov.b_cell, d2)
+                            e2 = _eid(p2, cidx2, d2, elem_offs)
+                            push!(mortar_segments, MortarSegment{D - 1}(
+                                Int32(e2), Int8(f2), Int8(o),
+                                Int32.(ov.a_lo), Int32.(ov.a_hi), Int32.(ov.den_a),
+                                Int32.(ov.b_lo), Int32.(ov.b_hi), Int32.(ov.den_b)))
+                        end
+                        push!(mortar_rowptr, Int32(length(mortar_segments) + 1))
+                        neighbour[f, e] = Int32(-(length(mortar_rowptr) - 1))
                     else
+                        # Dense conforming path: InteriorLink, PeriodicLink,
+                        # or an equal-resolution NonConformingLink.
                         p2 = link.neigh_patch
                         f2 = link.neigh_face
                         o  = Int(link.orientation)
@@ -761,5 +895,6 @@ function _skeleton_to_mesh(skel::SkeletonMesh{D, T}) where {D, T}
                      patch_id              = patch_id,
                      patch_idx             = patch_idx,
                      patch_desc            = copy(skel.patches),
-                     patch_element_offset  = elem_offs)
+                     patch_element_offset  = elem_offs,
+                     mortar = MortarTable{D - 1}(mortar_rowptr, mortar_segments))
 end
