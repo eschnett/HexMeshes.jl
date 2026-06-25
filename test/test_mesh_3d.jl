@@ -782,4 +782,84 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
         @test_throws AssertionError make_two_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; A = 1.0, M_f = 4)
     end
 
+    @testset "make_one_hole_ball_mortar_mesh: shape, neighbour, boundary, odd M_f" begin
+        # Single-excision analog: 6 hole Inflation + 26 Cubic fill + 6 outer
+        # Inflation + 6 Shell = 44. Symmetric hole-cube → all cube↔fill faces
+        # coincident, and M_f has no parity constraint.
+        R1 = 0.3; R2 = 8.0
+        m = make_one_hole_ball_mortar_mesh(Float64, R1, R2, 8; M_f = 4)
+        @test m isa Mesh{3, Float64}
+        @test n_patches(m) == 44
+        @test m.Ne == length(m.patch_id)
+        @test [pd.kind for pd in m.patch_desc] ==
+              [fill(Inflation, 6); fill(Cubic, 26); fill(Inflation, 6); fill(Shell, 6)]
+        @test !is_conforming(m)
+        @test n_mortar_faces(m.mortar) > 0
+
+        for e in 1:m.Ne, f in 1:6
+            n = m.conn.neighbour[f, e]
+            n > 0 || continue
+            @test m.conn.neighbour[m.conn.neighbour_face[f, e], n] == e
+            @test m.conn.neighbour_face[m.conn.neighbour_face[f, e], n] == f
+        end
+        @test all(0 .≤ m.conn.orientation .≤ 7)
+
+        corners = ((0,0,0),(1,0,0),(1,1,0),(0,1,0),(0,0,1),(1,0,1),(1,1,1),(0,1,1))
+        maxc = 0.0
+        for e in 1:m.Ne
+            pd = m.patch_desc[m.patch_id[e]]; de = dims(pd)
+            cidx = (Int(m.patch_idx[1, e]), Int(m.patch_idx[2, e]), Int(m.patch_idx[3, e]))
+            for (c, off) in enumerate(corners)
+                ξ = SVector{3, Float64}((cidx[1]-1+off[1])/de[1],
+                                        (cidx[2]-1+off[2])/de[2],
+                                        (cidx[3]-1+off[3])/de[3])
+                P = patch_to_global(pd, ξ); vid = m.vertex_idx[c, e]
+                maxc = max(maxc, abs(P[1]-m.vertex_coords[1,vid]),
+                                 abs(P[2]-m.vertex_coords[2,vid]),
+                                 abs(P[3]-m.vertex_coords[3,vid]))
+            end
+            _, J = element_point_and_jac(m, e, SVector(0.3, 0.4, 0.6))
+            @test det(J) > 0
+        end
+        @test maxc ≤ 1.0e-12
+        q = mesh_quality(m); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+
+        # Boundary: the single hole sphere (radius R1, at origin) + outer sphere.
+        fc = ((1,4,8,5), (2,3,7,6), (1,2,6,5), (4,3,7,8), (1,2,3,4), (5,6,7,8))
+        n_in = 0; n_out = 0
+        for e in 1:m.Ne, f in 1:6
+            m.conn.neighbour[f, e] == 0 || continue
+            tag = m.conn.bdry[f, e]
+            for vl in fc[f]
+                v = m.vertex_idx[vl, e]
+                x, y, zz = m.vertex_coords[1, v], m.vertex_coords[2, v], m.vertex_coords[3, v]
+                if tag == 8
+                    @test sqrt(x^2 + y^2 + zz^2) ≈ R1 atol = 1.0e-10
+                elseif tag == 1
+                    @test sqrt(x^2 + y^2 + zz^2) ≈ R2 atol = 1.0e-9
+                end
+            end
+            tag == 8 && (n_in += 1); tag == 1 && (n_out += 1)
+        end
+        @test n_in  == 6 * 8 * 8        # 6 hole patches × M²
+        @test n_out == 6 * 8 * 8        # 6 shells × N² (N = 8)
+
+        # Compactified.
+        mc = make_one_hole_ball_mortar_mesh(Float64, R1, Inf, 8; M_f = 4)
+        @test n_patches(mc) == 44
+        @test any(isinf, mc.vertex_coords)
+        let q = mesh_quality(mc)
+            @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+        end
+
+        # Odd M_f builds (no parity constraint, unlike the two-hole mesh).
+        mo = make_one_hole_ball_mortar_mesh(Float64, R1, R2, 9; M_f = 3)
+        @test n_patches(mo) == 44
+        @test mesh_quality(mo).n_inverted == 0
+
+        # Error cases.
+        @test_throws AssertionError make_one_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 8; L = 0.3, M_f = 4)
+        @test_throws AssertionError make_one_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 8; A = 0.3, M_f = 4)
+    end
+
 end

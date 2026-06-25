@@ -344,6 +344,39 @@ end
         @test q.min_scaled_jacobian > 0
     end
 
+    # ---- Single-excision (one-hole) mortar meshes ------------------
+    # The single centred hole gives a symmetric cube/square: all cube↔fill
+    # faces are coincident, and M_f has no parity constraint (odd M_f works).
+    @testset "make_one_hole_ball_mortar_mesh" begin
+        for (M, Mf) in ((2, 2), (4, 2), (3, 3), (8, 4))   # incl. odd M_f
+            m = make_one_hole_ball_mortar_mesh(Float64, 0.3, 8.0, M; M_f = Mf)
+            @test !is_conforming(m)
+            @test n_mortar_faces(m.mortar) > 0
+            check_nonconforming_invariants(m)
+        end
+        mc = make_one_hole_ball_mortar_mesh(Float64, 0.3, Inf, 4; M_f = 2)
+        @test !is_conforming(mc)
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)
+        q = mesh_quality(mc); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+    end
+
+    @testset "make_one_hole_disk_mortar_mesh" begin
+        for (M, Mf) in ((2, 2), (4, 2), (3, 3), (8, 4))   # incl. odd M_f
+            m = make_one_hole_disk_mortar_mesh(Float64, 0.3, 8.0, M; M_f = Mf)
+            @test !is_conforming(m)
+            @test n_mortar_faces(m.mortar) > 0
+            check_nonconforming_invariants(m)
+        end
+        mc = make_one_hole_disk_mortar_mesh(Float64, 0.3, Inf, 4; M_f = 2)
+        @test !is_conforming(mc)
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)
+        q = mesh_quality(mc); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+    end
+
     # ---- Precision robustness --------------------------------------
     @testset "Float32" begin
         m = make_nonconforming_quad_mesh(Float32, 1, 2, 3)
@@ -358,5 +391,11 @@ end
         m4 = make_two_hole_disk_mortar_mesh(Float32, 0.3f0, 8.0f0, 1.0f0, 2; M_f = 2)
         @test !is_conforming(m4)
         check_nonconforming_invariants(m4)
+        m5 = make_one_hole_ball_mortar_mesh(Float32, 0.3f0, 8.0f0, 2; M_f = 2)
+        @test !is_conforming(m5)
+        check_nonconforming_invariants(m5)
+        m6 = make_one_hole_disk_mortar_mesh(Float32, 0.3f0, 8.0f0, 2; M_f = 2)
+        @test !is_conforming(m6)
+        check_nonconforming_invariants(m6)
     end
 end

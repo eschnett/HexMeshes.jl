@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.3.0
+
+### Added: single-excision mortar meshes
+
+`make_one_hole_ball_mortar_mesh` (3D) and `make_one_hole_disk_mortar_mesh`
+(2D) — the single-excision analogs of the 2.2.0 two-hole mortar meshes: a
+ball/disk `|x| ≤ R2` with ONE hole of radius `R1` at the origin, wrapped in a
+fine cubed-sphere/-circle and coupled to a coarse axis-aligned fill via the
+split-face mortar machinery.
+
+Because the single hole is centred, its cube/square is symmetric (`[-L,L]^D`,
+no 2:1 cuboid, no seam, no separation `d`), which makes this a *simpler* mesh
+than the two-hole version: **every** cube↔fill face is coincident (all
+same-face mortars — no split-face links there), and **`M_f` has no parity
+constraint** (the two-hole "`M_f` even" requirement came only from the
+half-separation `L = d/2`). 44 patches in 3D, 20 in 2D. The fine near-hole
+resolution `M` decouples from the coarse far-field `M_f`; `R2 = Inf` gives a
+compactified i⁰ outer boundary.
+
 ## 2.2.0
 
 ### Added: mortar binary-excision meshes

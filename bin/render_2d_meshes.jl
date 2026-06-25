@@ -215,6 +215,20 @@ function render(out_dir::AbstractString = joinpath(@__DIR__, "..", "docs", "src"
     plot_mesh!(ax_dm, mesh_dm)
     save(joinpath(out_dir, "mesh_two_hole_disk_mortar.png"), fig_dm)
 
+    # ── one_hole_disk_mortar ──────────────────────────────────────
+    # Single-excision analog: one centred hole. The symmetric hole-square
+    # makes every square↔fill edge coincident (no split-face links), and
+    # M_f has no parity constraint. Fine near-hole M decouples from coarse M_f.
+    mesh_om = make_one_hole_disk_mortar_mesh(T, T(1.0), T(16.0), 8;
+                                 L = T(2.0), A = T(4.0), R_mid = T(10.0),
+                                 M_f = 4, M_h = 2, M_i = 2, M_s = 3)
+    fig_om  = Figure(; size = fig_size)
+    ax_om   = Axis(fig_om[1, 1];
+                   title  = "make_one_hole_disk_mortar_mesh (R1=1, R2=16, M=8, M_f=4)",
+                   xlabel = "x", ylabel = "y", aspect = DataAspect())
+    plot_mesh!(ax_om, mesh_om)
+    save(joinpath(out_dir, "mesh_one_hole_disk_mortar.png"), fig_om)
+
     # ── two_hole_ball z = 0 slices (3D) ───────────────────────────
     # Cross-section of the 3D ball-with-two-spherical-holes at z = 0 (even M
     # so a face layer sits on the plane). Shows the two excised disks and the
@@ -248,6 +262,21 @@ function render(out_dir::AbstractString = joinpath(@__DIR__, "..", "docs", "src"
     plot_slice_z0!(ax_bm, mbm)
     save(joinpath(out_dir, "mesh_two_hole_ball_mortar_slice.png"), fig_bm)
 
-    println("wrote 9 PNGs to ", out_dir)
+    # ── one_hole_ball_mortar z = 0 slice (3D) ─────────────────────
+    # Single-excision analog: one centred spherical hole. Symmetric hole-cube
+    # ⇒ all cube↔fill faces coincident; M_f unrestricted. Even M and M_f put a
+    # face layer on z = 0. Shows the single excised disk, the coarse Cartesian
+    # fill, and the round outer boundary.
+    mbo = make_one_hole_ball_mortar_mesh(T, T(1.0), T(16.0), 8;
+                                L = T(2.0), A = T(4.0), R_mid = T(12.0),
+                                M_f = 4, M_h = 2, M_i = 2, M_s = 3)
+    fig_bo = Figure(; size = fig_size)
+    ax_bo  = Axis(fig_bo[1, 1];
+                  title  = "make_one_hole_ball_mortar_mesh z=0 slice (R1=1, R2=16, M=8, M_f=4)",
+                  xlabel = "x", ylabel = "y", aspect = DataAspect())
+    plot_slice_z0!(ax_bo, mbo)
+    save(joinpath(out_dir, "mesh_one_hole_ball_mortar_slice.png"), fig_bo)
+
+    println("wrote 11 PNGs to ", out_dir)
     return out_dir
 end
