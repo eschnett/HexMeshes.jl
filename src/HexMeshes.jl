@@ -132,6 +132,7 @@ export
     Mesh, MeshConnectivity, n_vertices, n_patches,
     # Non-conforming interfaces
     MortarSegment, MortarTable, n_mortar_faces, is_conforming, mortar_segments,
+    mortar_orientation_axes, mortar_interface_groups, assert_nested_mortar,
     # Patch-descriptor types + the dimension-neutral PatchKind enum.
     # `Cubic` / `Wedge` / `Inflation` / `Shell` are the four geometric
     # families a `PatchDesc{D, T}` may carry; constructors take one of

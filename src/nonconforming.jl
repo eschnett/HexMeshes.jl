@@ -47,6 +47,22 @@
     end
 end
 
+"""
+    mortar_orientation_axes(o, ::Val{Dm1}) → (perm, flip)
+
+Decompose a face-orientation code `o` (D₁ for `Mesh{2}`, D₄ for `Mesh{3}`)
+into a per-tangent-axis permutation and reflection, *indexed by the self (A)
+tangent axis* `t`:
+
+* `perm[t]` — the neighbour (B) tangent axis that A-axis `t` maps to.
+* `flip[t]` — whether the coordinate direction reverses along it.
+
+Public accessor for the orientation decomposition used to build mortar
+coupling operators in downstream packages (e.g. the CG-SEM constraint
+operator). `Dm1 = D - 1` is the face tangent dimension.
+"""
+@inline mortar_orientation_axes(o::Integer, v::Val) = _orient_axes(o, v)
+
 # Inverse permutation of a length-`Dm1` permutation tuple.
 @inline function _inv_perm(perm::NTuple{Dm1, Int}) where {Dm1}
     ntuple(Val(Dm1)) do j
@@ -292,4 +308,111 @@ function _match_neighbour_vertex_sub(k::NTuple{Dm1, Int}, Mt_A::NTuple{Dm1, Int}
     end
     any(==(-1), jvals) && return nothing
     return ntuple(j -> jvals[invp[j]], Val(Dm1))
+end
+
+# ======================================================================
+# Mesh-level mortar topology queries (consumed by downstream discretization
+# packages to build non-conforming coupling operators). Pure topology — no
+# floating point, no basis / DOF information.
+# ======================================================================
+
+"""
+    mortar_interface_groups(mesh::Mesh) → Vector{(master_faces, slave_faces)}
+
+Partition every non-conforming face of `mesh` into interface groups, each
+split into a `master` and a `slave` list of `(face, element)` pairs.
+
+Every mortar segment links a face to a neighbour face on the OPPOSITE side of
+an interface, so the overlap graph is bipartite: a BFS 2-colouring of each
+connected component separates the two sides (this also handles one coarse face
+split among several finer faces — one colour class is that single coarse face,
+the other is all the finer faces). The coarser side (fewer faces; ties broken
+by component order) is taken as the `master`; its interface DOFs stay
+independent while the `slave` side's are eliminated by L²-projection.
+
+Pure mesh topology: uses only `mesh.conn.neighbour` and
+[`mortar_segments`](@ref). Returns `[]` for a conforming mesh.
+"""
+function mortar_interface_groups(mesh::Mesh{D}) where {D}
+    nfaces = 2D
+    faces = Tuple{Int, Int}[]
+    idx = Dict{Tuple{Int, Int}, Int}()
+    for e in 1:mesh.Ne, f in 1:nfaces
+        if mesh.conn.neighbour[f, e] < 0
+            idx[(f, e)] = length(faces) + 1
+            push!(faces, (f, e))
+        end
+    end
+    nf = length(faces)
+    adj = [Int[] for _ in 1:nf]
+    for (fe, i) in idx
+        for seg in mortar_segments(mesh, fe[1], fe[2])
+            nb = (Int(seg.nbr_face), Int(seg.nbr_elem))
+            haskey(idx, nb) && push!(adj[i], idx[nb])
+        end
+    end
+
+    color = fill(-1, nf)
+    groups = Tuple{Vector{Tuple{Int, Int}}, Vector{Tuple{Int, Int}}}[]
+    for start in 1:nf
+        color[start] == -1 || continue
+        # BFS 2-colour the component rooted at `start`.
+        color[start] = 0
+        queue = [start]
+        comp = [start]
+        head = 1
+        while head <= length(queue)
+            u = queue[head]
+            head += 1
+            for v in adj[u]
+                if color[v] == -1
+                    color[v] = 1 - color[u]
+                    push!(queue, v)
+                    push!(comp, v)
+                else
+                    @assert color[v] != color[u] "mortar overlap graph is not bipartite at faces $(faces[u]) / $(faces[v])"
+                end
+            end
+        end
+        side0 = [faces[i] for i in comp if color[i] == 0]
+        side1 = [faces[i] for i in comp if color[i] == 1]
+        master, slave = length(side0) <= length(side1) ? (side0, side1) : (side1, side0)
+        push!(groups, (master, slave))
+    end
+    return groups
+end
+
+"""
+    assert_nested_mortar(mesh::Mesh)
+
+Throw an `ArgumentError` unless every non-conforming interface of `mesh` is a
+**nested integer refinement** — i.e. across each interface the finer side's
+element-face boundaries land on the coarser side's, so each mortar segment
+covers a FULL element face on at least one side along every tangent axis.
+
+Coprime resolution jumps (e.g. 2:3) produce segments that are partial on BOTH
+sides; the L²-projected mortar coupling is still well defined for them but only
+converges sub-optimally (it is *not* a polynomial-exact interpolation). Callers
+that rely on spectral accuracy (the CG-SEM constraint operator) assert this up
+front rather than degrade silently. Returns `nothing` for a conforming mesh.
+"""
+function assert_nested_mortar(mesh::Mesh{D}) where {D}
+    is_conforming(mesh) && return nothing
+    nfaces = 2D
+    for e in 1:mesh.Ne, f in 1:nfaces
+        mesh.conn.neighbour[f, e] < 0 || continue
+        for seg in mortar_segments(mesh, f, e)
+            for t in 1:(D - 1)
+                aful = seg.a_lo[t] == 0 && seg.a_hi[t] == seg.den_a[t]
+                bful = seg.b_lo[t] == 0 && seg.b_hi[t] == seg.den_b[t]
+                (aful || bful) || throw(ArgumentError(
+                    "non-nested (coprime) mortar interface at face $f of element $e, " *
+                    "tangent axis $t: overlap is partial on both sides " *
+                    "(a = $(seg.a_lo[t])/$(seg.den_a[t])..$(seg.a_hi[t])/$(seg.den_a[t]), " *
+                    "b = $(seg.b_lo[t])/$(seg.den_b[t])..$(seg.b_hi[t])/$(seg.den_b[t])). " *
+                    "Use nested integer refinement (one side's cell count divides the other)."))
+            end
+        end
+    end
+    return nothing
 end
