@@ -213,4 +213,44 @@ using Test
         end
     end
 
+    @testset "make_two_hole_disk_mortar_mesh: build + patch round-trip" begin
+        for T in (Float32, Float64, BigFloat)
+            m = make_two_hole_disk_mortar_mesh(T, T(3)/10, T(8), one(T), 2; M_f = 2)
+            @test m isa Mesh{2, T}
+            @test n_patches(m) == 24
+            @test eltype(m.vertex_coords) === T
+            tol = 5 * default_tol(T)
+            for patch_index in 1:n_patches(m)
+                pd = m.patch_desc[patch_index]
+                for trial in 1:3
+                    ξ = SVector{2, T}(T(rand()), T(rand()))
+                    p  = patch_to_global(pd, ξ)
+                    ξ2 = global_to_patch(pd, p)
+                    @test !isnan(ξ2[1])
+                    @test maximum(abs.(ξ2 .- ξ)) ≤ tol
+                end
+            end
+        end
+    end
+
+    @testset "make_two_hole_ball_mortar_mesh: build + patch round-trip" begin
+        for T in (Float32, Float64, BigFloat)
+            m = make_two_hole_ball_mortar_mesh(T, T(3)/10, T(8), one(T), 2; M_f = 2)
+            @test m isa Mesh{3, T}
+            @test n_patches(m) == 50
+            @test eltype(m.vertex_coords) === T
+            tol = 5 * default_tol(T)
+            for patch_index in 1:n_patches(m)
+                pd = m.patch_desc[patch_index]
+                for trial in 1:3
+                    ξ = SVector{3, T}(T(rand()), T(rand()), T(rand()))
+                    p  = patch_to_global(pd, ξ)
+                    ξ2 = global_to_patch(pd, p)
+                    @test !isnan(ξ2[1])
+                    @test maximum(abs.(ξ2 .- ξ)) ≤ tol
+                end
+            end
+        end
+    end
+
 end

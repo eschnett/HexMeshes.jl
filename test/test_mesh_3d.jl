@@ -682,4 +682,104 @@ count_zero_neighbours(m::Mesh{3}) = count(==(0), m.conn.neighbour)
                                                        A = 8.0, R_mid = 16.0, mode = :bogus)
     end
 
+    @testset "make_two_hole_ball_mortar_mesh: shape, kinds, neighbour, det J" begin
+        # Binary excision with a coarse mortar fill (no frustums): 12 hole
+        # Inflation + 26 Cubic fill + 6 outer Inflation + 6 Shell = 50 patches.
+        m = make_two_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; M_f = 4)
+        @test m isa Mesh{3, Float64}
+        @test n_patches(m) == 50
+        @test m.Ne == length(m.patch_id)
+        @test [pd.kind for pd in m.patch_desc] ==
+              [fill(Inflation, 12); fill(Cubic, 26); fill(Inflation, 6); fill(Shell, 6)]
+        # Only the cube↔fill / fill↔inflation seams are mortared.
+        @test !is_conforming(m)
+        @test n_mortar_faces(m.mortar) > 0
+
+        # Neighbour symmetry (D₄) and orientation range.
+        for e in 1:m.Ne, f in 1:6
+            n = m.conn.neighbour[f, e]
+            n > 0 || continue
+            @test m.conn.neighbour[m.conn.neighbour_face[f, e], n] == e
+            @test m.conn.neighbour_face[m.conn.neighbour_face[f, e], n] == f
+        end
+        @test all(0 .≤ m.conn.orientation .≤ 7)
+
+        # Vertex dedup is bit-exact: every element corner equals its
+        # (possibly cross-patch deduplicated) vertex coordinate; det J > 0.
+        corners = ((0,0,0),(1,0,0),(1,1,0),(0,1,0),(0,0,1),(1,0,1),(1,1,1),(0,1,1))
+        maxc = 0.0
+        for e in 1:m.Ne
+            pd = m.patch_desc[m.patch_id[e]]; de = dims(pd)
+            cidx = (Int(m.patch_idx[1, e]), Int(m.patch_idx[2, e]), Int(m.patch_idx[3, e]))
+            for (c, off) in enumerate(corners)
+                ξ = SVector{3, Float64}((cidx[1]-1+off[1])/de[1],
+                                        (cidx[2]-1+off[2])/de[2],
+                                        (cidx[3]-1+off[3])/de[3])
+                P = patch_to_global(pd, ξ)
+                vid = m.vertex_idx[c, e]
+                maxc = max(maxc, abs(P[1]-m.vertex_coords[1,vid]),
+                                 abs(P[2]-m.vertex_coords[2,vid]),
+                                 abs(P[3]-m.vertex_coords[3,vid]))
+            end
+            _, J = element_point_and_jac(m, e, SVector(0.3, 0.4, 0.6))
+            @test det(J) > 0
+        end
+        @test maxc ≤ 1.0e-12
+
+        q = mesh_quality(m)
+        @test q.n_inverted == 0
+        @test q.min_scaled_jacobian > 0
+    end
+
+    @testset "make_two_hole_ball_mortar_mesh: boundary spheres + resolution jump" begin
+        R1 = 0.3; R2 = 8.0; d = 1.0; s = d / 2
+        m = make_two_hole_ball_mortar_mesh(Float64, R1, R2, d, 8; M_f = 4)
+        fc = ((1,4,8,5), (2,3,7,6), (1,2,6,5), (4,3,7,8), (1,2,3,4), (5,6,7,8))
+        n_in = 0; n_out = 0
+        for e in 1:m.Ne, f in 1:6
+            m.conn.neighbour[f, e] == 0 || continue
+            tag = m.conn.bdry[f, e]
+            for vl in fc[f]
+                v = m.vertex_idx[vl, e]
+                x, y, zz = m.vertex_coords[1, v], m.vertex_coords[2, v], m.vertex_coords[3, v]
+                if tag == 8        # excision: on one of the two hole spheres
+                    @test min(sqrt((x-s)^2+y^2+zz^2), sqrt((x+s)^2+y^2+zz^2)) ≈ R1 atol = 1.0e-10
+                elseif tag == 1    # outer sphere |x| = R2
+                    @test sqrt(x^2 + y^2 + zz^2) ≈ R2 atol = 1.0e-9
+                end
+            end
+            tag == 8 && (n_in += 1); tag == 1 && (n_out += 1)
+        end
+        # 12 hole patches × M² excision faces; 6 shells × N² outer faces (N = 16).
+        @test n_in  == 12 * 8 * 8
+        @test n_out == 6 * 16 * 16
+
+        # The cube↔fill jump is M : M_f; n_mortar_faces scales with both
+        # resolutions but is independent of M when M_f is fixed only via the
+        # fill/outer counts. Just assert the mesh is genuinely non-conforming.
+        @test !is_conforming(m)
+    end
+
+    @testset "make_two_hole_ball_mortar_mesh: compactified + errors" begin
+        # Compactified (R2 = Inf): i⁰ vertices at infinity, finite interior maps.
+        mc = make_two_hole_ball_mortar_mesh(Float64, 0.3, Inf, 1.0, 8; M_f = 4)
+        @test n_patches(mc) == 50
+        @test any(isinf, mc.vertex_coords)
+        for e in 1:mc.Ne
+            _, J = element_point_and_jac(mc, e, SVector(0.3, 0.4, 0.6))
+            all(isfinite, J) || continue          # skip i⁰ samples
+            @test det(J) > 0
+        end
+        q = mesh_quality(mc)                       # skips non-finite samples
+        @test q.n_inverted == 0
+        @test q.min_scaled_jacobian > 0
+
+        # M_f must be even (the fill must resolve the half-separation L = d/2).
+        @test_throws ErrorException make_two_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; M_f = 3)
+        # Hole sphere must fit in its cube (R1 < d/2).
+        @test_throws AssertionError make_two_hole_ball_mortar_mesh(Float64, 0.6, 8.0, 1.0, 8; M_f = 4)
+        # Big cube must contain the cuboid (A > d).
+        @test_throws AssertionError make_two_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; A = 1.0, M_f = 4)
+    end
+
 end

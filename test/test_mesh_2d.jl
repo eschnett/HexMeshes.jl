@@ -793,4 +793,80 @@ using Test
         end
     end
 
+    @testset "make_two_hole_disk_mortar_mesh: shape, kinds, neighbour, boundary" begin
+        # Binary excision with a coarse mortar fill (no butterfly O-grid):
+        # 8 hole Inflation + 8 Cubic fill + 4 outer Inflation + 4 Shell = 24.
+        R1 = 0.3; R2 = 8.0; d = 1.0; s = d / 2
+        m = make_two_hole_disk_mortar_mesh(Float64, R1, R2, d, 8; M_f = 4)
+        @test m isa Mesh{2, Float64}
+        @test n_patches(m) == 24
+        @test m.Ne == length(m.patch_id)
+        @test [pd.kind for pd in m.patch_desc] ==
+              [fill(Inflation, 8); fill(Cubic, 8); fill(Inflation, 4); fill(Shell, 4)]
+        @test !is_conforming(m)
+        @test n_mortar_faces(m.mortar) > 0
+
+        # Neighbour symmetry (D₁) and orientation range.
+        for e in 1:m.Ne, f in 1:4
+            n = m.conn.neighbour[f, e]
+            n > 0 || continue
+            @test m.conn.neighbour[m.conn.neighbour_face[f, e], n] == e
+            @test m.conn.neighbour_face[m.conn.neighbour_face[f, e], n] == f
+        end
+        @test all(0 .≤ m.conn.orientation .≤ 1)
+
+        # Bit-exact dedup + det J > 0.
+        gc = ((0,0),(1,0),(1,1),(0,1))
+        maxc = 0.0
+        for e in 1:m.Ne
+            pd = m.patch_desc[m.patch_id[e]]; de = dims(pd)
+            cidx = (Int(m.patch_idx[1, e]), Int(m.patch_idx[2, e]))
+            for (c, off) in enumerate(gc)
+                ξ = SVector{2, Float64}((cidx[1]-1+off[1])/de[1], (cidx[2]-1+off[2])/de[2])
+                P = patch_to_global(pd, ξ); vid = m.vertex_idx[c, e]
+                maxc = max(maxc, abs(P[1]-m.vertex_coords[1,vid]), abs(P[2]-m.vertex_coords[2,vid]))
+            end
+            _, J = element_point_and_jac(m, e, SVector(0.3, 0.4))
+            @test det(J) > 0
+        end
+        @test maxc ≤ 1.0e-12
+        q = mesh_quality(m); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+
+        # Boundary: excision on the two hole circles, Dirichlet on the outer circle.
+        corner_pairs = ((1, 4), (2, 3), (1, 2), (4, 3))
+        n_in = 0; n_out = 0
+        for e in 1:m.Ne, f in 1:4
+            m.conn.neighbour[f, e] == 0 || continue
+            tag = m.conn.bdry[f, e]
+            for vl in corner_pairs[f]
+                vid = m.vertex_idx[vl, e]
+                x = m.vertex_coords[1, vid]; y = m.vertex_coords[2, vid]
+                if tag == 8
+                    @test min(hypot(x - s, y), hypot(x + s, y)) ≈ R1 atol = 1.0e-10
+                elseif tag == 1
+                    @test hypot(x, y) ≈ R2 atol = 1.0e-9
+                end
+            end
+            tag == 8 && (n_in += 1); tag == 1 && (n_out += 1)
+        end
+        @test n_in  == 8 * 8         # 8 hole patches × M edge faces
+        @test n_out == 4 * 16        # 4 shells × N (= 16) edge faces
+    end
+
+    @testset "make_two_hole_disk_mortar_mesh: compactified + errors" begin
+        mc = make_two_hole_disk_mortar_mesh(Float64, 0.3, Inf, 1.0, 8; M_f = 4)
+        @test n_patches(mc) == 24
+        @test any(isinf, mc.vertex_coords)
+        for e in 1:mc.Ne
+            _, J = element_point_and_jac(mc, e, SVector(0.3, 0.4))
+            all(isfinite, J) || continue
+            @test det(J) > 0
+        end
+        q = mesh_quality(mc); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
+
+        @test_throws ErrorException make_two_hole_disk_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; M_f = 3)
+        @test_throws AssertionError make_two_hole_disk_mortar_mesh(Float64, 0.6, 8.0, 1.0, 8; M_f = 4)
+        @test_throws AssertionError make_two_hole_disk_mortar_mesh(Float64, 0.3, 8.0, 1.0, 8; A = 1.0, M_f = 4)
+    end
+
 end

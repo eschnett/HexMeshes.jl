@@ -1,5 +1,45 @@
 # Changelog
 
+## 2.2.0
+
+### Added: mortar binary-excision meshes
+
+`make_two_hole_ball_mortar_mesh` (3D) and `make_two_hole_disk_mortar_mesh`
+(2D) — binary-excision domains (`|x| ≤ R2` with two holes of radius `R1`
+centred at `(±d/2, …)`) that replace the conforming O-grid of
+`make_two_hole_ball_mesh` / `make_two_hole_disk_mesh` (trilinear-hex frustums /
+bilinear-quad butterfly) with a coarse axis-aligned **mortar fill**.
+
+Each hole is wrapped by `Inflation` patches out to a cube/square of half-side
+`L = d/2` (which touch at `x = 0`); the gap to the big cube/square `[-A,A]ᴰ` is
+filled by a `3ᴰ` grid of coarse `Cubic` boxes (minus the central cell); an
+outer `Inflation` + `Shell` cubed-sphere ring maps out to `R2` (compactified
+i⁰ when `R2 = Inf`). 50 patches in 3D, 24 in 2D.
+
+This decouples the fine near-hole resolution `M` from a coarse far-field
+resolution `M_f`: the cube↔fill seams are the only hanging-node interfaces
+(expressed with the 2.1.0 split-face links — the `±x` ends as coincident-face
+mortars, the other sides as unions of the two holes' faces), while fill↔fill,
+fill↔inflation, and the outer interfaces stay resolution-matched. `M_f` must be
+even (the fill spacing `d/M_f` must resolve the half-separation `L = d/2`); the
+big-cube/square half-side `A` is snapped to the fill grid.
+
+## 2.1.0
+
+### Added: split-face (one-to-many) skeleton links
+
+A skeleton block face may now be split among several neighbour block faces
+(aligned full-to-sub: a coarse face is the exact union of finer blocks' faces
+meeting at shared block corners, with arbitrary p:q resolution within each
+piece). New internal `nonconforming_sublink(np, nf, o; self_rect, nbr_rect)`
+builder and the reference meshes `make_split_quad_mesh` /
+`make_split_hex_mesh`. The skeleton's `faces` table is now a
+`Matrix{Vector{FaceLink}}` (a list of links per face); the `*_link`
+constructors return one-element lists, so existing builders are unchanged.
+The `Mesh` / `MortarTable` / `MortarSegment` types are unchanged — the
+sub-region offset is baked into each segment's element-local parametric
+rectangles.
+
 ## 2.0.0
 
 A naming and API cleanup. Every mesh constructor now ends in `_mesh`, and the

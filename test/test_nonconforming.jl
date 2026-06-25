@@ -287,6 +287,63 @@ end
         end
     end
 
+    # ---- Binary-excision disk with a mortar fill (2D) --------------
+    @testset "make_two_hole_disk_mortar_mesh" begin
+        for (M, Mf) in ((2, 2), (4, 2), (3, 4), (8, 4))
+            m = make_two_hole_disk_mortar_mesh(Float64, 0.3, 8.0, 1.0, M; M_f = Mf)
+            @test !is_conforming(m)
+            @test n_mortar_faces(m.mortar) > 0
+            check_nonconforming_invariants(m)
+        end
+        # Compactified: relaxed (i⁰ outer vertices are at infinity).
+        mc = make_two_hole_disk_mortar_mesh(Float64, 0.3, Inf, 1.0, 4; M_f = 2)
+        @test !is_conforming(mc)
+        for e in 1:mc.Ne, f in 1:4
+            mc.conn.neighbour[f, e] < 0 || continue
+            @test sum(_seg_area_a, mortar_segments(mc, f, e)) == 1
+        end
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)
+        q = mesh_quality(mc)
+        @test q.n_inverted == 0
+        @test q.min_scaled_jacobian > 0
+    end
+
+    # ---- Binary-excision ball with a mortar fill -------------------
+    # Real-world use of the split-face feature: fine near-hole cubes (M)
+    # coupled to a coarse fill / outer cubed-sphere (M_f) through cube↔fill
+    # and 9-way fill↔inflation mortars. The full invariant battery applies
+    # to the finite-R2 mesh; the compactified i⁰ vertices sit at infinity
+    # (non-unique coordinates by construction), so it gets a relaxed check.
+    @testset "make_two_hole_ball_mortar_mesh" begin
+        for (M, Mf) in ((2, 2), (4, 2), (3, 4))
+            m = make_two_hole_ball_mortar_mesh(Float64, 0.3, 8.0, 1.0, M; M_f = Mf)
+            @test !is_conforming(m)
+            @test n_mortar_faces(m.mortar) > 0
+            check_nonconforming_invariants(m)
+        end
+
+        # Compactified: relaxed invariants (skip the unique-coordinate check —
+        # all i⁰ outer-face vertices are at infinity — but require finite
+        # vertices distinct and no inverted finite elements).
+        mc = make_two_hole_ball_mortar_mesh(Float64, 0.3, Inf, 1.0, 4; M_f = 2)
+        @test !is_conforming(mc)
+        for e in 1:mc.Ne, f in 1:6
+            nb = mc.conn.neighbour[f, e]; bd = mc.conn.bdry[f, e]
+            @test (nb > 0) + (nb == 0 && bd != 0) + (nb < 0) == 1
+            nb < 0 || continue
+            segs = mortar_segments(mc, f, e)
+            @test sum(_seg_area_a, segs) == 1
+        end
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)     # finite vertices distinct
+        q = mesh_quality(mc)                          # skips non-finite samples
+        @test q.n_inverted == 0
+        @test q.min_scaled_jacobian > 0
+    end
+
     # ---- Precision robustness --------------------------------------
     @testset "Float32" begin
         m = make_nonconforming_quad_mesh(Float32, 1, 2, 3)
@@ -295,5 +352,11 @@ end
         m2 = make_split_quad_mesh(Float32, 1, 2, 1, 2, 3)
         @test !is_conforming(m2)
         check_nonconforming_invariants(m2)
+        m3 = make_two_hole_ball_mortar_mesh(Float32, 0.3f0, 8.0f0, 1.0f0, 2; M_f = 2)
+        @test !is_conforming(m3)
+        check_nonconforming_invariants(m3)
+        m4 = make_two_hole_disk_mortar_mesh(Float32, 0.3f0, 8.0f0, 1.0f0, 2; M_f = 2)
+        @test !is_conforming(m4)
+        check_nonconforming_invariants(m4)
     end
 end

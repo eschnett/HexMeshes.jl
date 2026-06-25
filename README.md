@@ -36,6 +36,7 @@ where the 2D and 3D members of each family share a stem.
 | Inflated        | —                        | `make_inflated_square_mesh`    | `make_inflated_cube_mesh`      | solid disk / ball (`r ≤ R2`)        |
 | Shell           | —                        | `make_annulus_mesh`            | `make_shell_mesh`              | hollow ring / spherical shell (`R1 ≤ r ≤ R2`) |
 | Binary excision | —                        | `make_two_hole_disk_mesh`      | `make_two_hole_ball_mesh`      | disk / ball with two round holes    |
+| Binary (mortar) | —                        | `make_two_hole_disk_mortar_mesh` | `make_two_hole_ball_mortar_mesh` | disk / ball with two holes, coarse mortar fill (fine `M` ↔ coarse `M_f`) |
 | Non-conforming  | —                        | `make_nonconforming_quad_mesh` | `make_nonconforming_hex_mesh`  | two blocks meeting at a hanging-node interface |
 
 ### Standard terminology
@@ -70,8 +71,24 @@ via the radial map `r(a) = R1 / (1 − a)`. For example,
 ![Two-hole disk, separated](docs/src/figures/mesh_two_hole_disk.png)
 ![Two-hole disk, touching](docs/src/figures/mesh_two_hole_disk_touching.png)
 
+### Two-hole disk mortar mesh
+Same binary-excision domain as the two-hole disk, but the conforming
+butterfly O-grid is replaced by a coarse axis-aligned fill coupled through
+non-conforming **mortar** interfaces. This lets the fine near-hole resolution
+`M` decouple from the coarse far-field resolution `M_f` (here `M = 8`,
+`M_f = 4`) and removes all curved connecting blocks.
+![Two-hole disk mortar](docs/src/figures/mesh_two_hole_disk_mortar.png)
+
 ## 3D mesh examples
 
 ### Two-hole ball mesh (z = 0 slice)
 ![Two-hole ball, separated](docs/src/figures/mesh_two_hole_ball_slice_separated.png)
 ![Two-hole ball, touching](docs/src/figures/mesh_two_hole_ball_slice_touching.png)
+
+### Two-hole ball mortar mesh (z = 0 slice)
+Same binary-excision domain as the two-hole ball, but the conforming
+frustum O-grid is replaced by a coarse axis-aligned fill coupled through
+non-conforming **mortar** interfaces. This lets the fine near-hole
+resolution `M` decouple from the coarse far-field resolution `M_f` (here
+`M = M_f = 4`) and removes all curved connecting blocks.
+![Two-hole ball mortar](docs/src/figures/mesh_two_hole_ball_mortar_slice.png)

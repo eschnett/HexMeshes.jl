@@ -18,6 +18,7 @@ those live in downstream packages.
 | Inflated        | n/a                      | `make_inflated_square_mesh`    | `make_inflated_cube_mesh`     |
 | Shell           | n/a                      | `make_annulus_mesh`            | `make_shell_mesh`             |
 | Binary excision | n/a                      | `make_two_hole_disk_mesh`      | `make_two_hole_ball_mesh`     |
+| Binary (mortar) | n/a                      | `make_two_hole_disk_mortar_mesh` | `make_two_hole_ball_mortar_mesh` |
 | Non-conforming  | n/a                      | `make_nonconforming_quad_mesh` | `make_nonconforming_hex_mesh` |
 
 The round `inflated_*` meshes are the *cubed sphere* (a.k.a. the
@@ -99,8 +100,16 @@ include("inflated_square.jl")
 include("annulus.jl")
 # 2D `make_two_hole_disk_mesh` (disk with two circular holes; binary excision).
 include("two_hole_disk.jl")
+# 2D `make_two_hole_disk_mortar_mesh` (binary excision with a coarse mortar
+# fill instead of the conforming butterfly O-grid). Reuses `inflated_square.jl`'s
+# `_INFLATION_NEIGHBOUR_2D` outer wiring, so include it after both.
+include("two_hole_disk_mortar.jl")
 # 3D `make_two_hole_ball_mesh` (ball with two spherical holes; binary excision).
 include("two_hole_ball.jl")
+# 3D `make_two_hole_ball_mortar_mesh` (binary excision with a coarse mortar
+# fill instead of the conforming frustum O-grid). Reuses `inflated_cube.jl`'s
+# `_INFLATION_NEIGHBOUR` outer wiring, so include it after both.
+include("two_hole_ball_mortar.jl")
 # Reference builders for non-conforming block interfaces
 # (`make_nonconforming_quad_mesh`, `make_nonconforming_hex_mesh`).
 include("nonconforming_builders.jl")
@@ -130,8 +139,9 @@ export
     make_uniform_line_mesh, make_uniform_quad_mesh, make_uniform_hex_mesh,
     make_warped_uniform_hex_mesh,
     make_cubed_square_mesh, make_inflated_square_mesh, make_annulus_mesh,
-    make_two_hole_disk_mesh,
+    make_two_hole_disk_mesh, make_two_hole_disk_mortar_mesh,
     make_cubed_cube_mesh, make_inflated_cube_mesh, make_two_hole_ball_mesh,
+    make_two_hole_ball_mortar_mesh,
     make_shell_mesh,
     # Non-conforming reference builders
     make_nonconforming_quad_mesh, make_nonconforming_hex_mesh,
