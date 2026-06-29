@@ -275,4 +275,29 @@ using Test
         end
     end
 
+    @testset "make_asymmetric_two_hole_{disk,ball}_mortar_mesh: build + round-trip" begin
+        for T in (Float32, Float64, BigFloat)
+            for (m, D, np) in (
+                (make_asymmetric_two_hole_disk_mortar_mesh(
+                     T, T(2)/10, T(4)/10, T(20), -T(7)/10, T(13)/10, 2; M_f = 2), 2, 33),
+                (make_asymmetric_two_hole_ball_mortar_mesh(
+                     T, T(2)/10, T(4)/10, T(20), -T(7)/10, T(13)/10, 2; M_f = 2), 3, 73))
+                @test m isa Mesh{D, T}
+                @test n_patches(m) == np
+                @test eltype(m.vertex_coords) === T
+                tol = 5 * default_tol(T)
+                for patch_index in 1:n_patches(m)
+                    pd = m.patch_desc[patch_index]
+                    for trial in 1:3
+                        ξ = SVector{D, T}(ntuple(_ -> T(rand()), D))
+                        p  = patch_to_global(pd, ξ)
+                        ξ2 = global_to_patch(pd, p)
+                        @test !isnan(ξ2[1])
+                        @test maximum(abs.(ξ2 .- ξ)) ≤ tol
+                    end
+                end
+            end
+        end
+    end
+
 end

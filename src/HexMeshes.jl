@@ -19,6 +19,7 @@ those live in downstream packages.
 | Shell           | n/a                      | `make_annulus_mesh`            | `make_shell_mesh`             |
 | Binary excision | n/a                      | `make_two_hole_disk_mesh`      | `make_two_hole_ball_mesh`     |
 | Binary (mortar) | n/a                      | `make_two_hole_disk_mortar_mesh` | `make_two_hole_ball_mortar_mesh` |
+| Asymmetric (mortar) | n/a                  | `make_asymmetric_two_hole_disk_mortar_mesh` | `make_asymmetric_two_hole_ball_mortar_mesh` |
 | Single (mortar) | n/a                      | `make_one_hole_disk_mortar_mesh` | `make_one_hole_ball_mortar_mesh` |
 | Non-conforming  | n/a                      | `make_nonconforming_quad_mesh` | `make_nonconforming_hex_mesh` |
 
@@ -109,6 +110,13 @@ include("two_hole_disk_mortar.jl")
 # hole). Reuses `two_hole_disk_mortar.jl`'s `_HOLE_INFL_TANGENTIAL_2D`, so
 # include it after that.
 include("one_hole_disk_mortar.jl")
+# Shared grid/parameter derivation for the asymmetric two-hole mortar meshes
+# (`_mortar_band_params`); included before both so 2D and 3D can call it.
+include("asymmetric_two_hole_mortar_common.jl")
+# 2D `make_asymmetric_two_hole_disk_mortar_mesh` (binary excision with
+# DIFFERENT radii / positions). Reuses `two_hole_disk_mortar.jl`'s
+# `_HOLE_INFL_TANGENTIAL_2D` and `inflated_square.jl`'s `_INFLATION_NEIGHBOUR_2D`.
+include("asymmetric_two_hole_disk_mortar.jl")
 # 3D `make_two_hole_ball_mesh` (ball with two spherical holes; binary excision).
 include("two_hole_ball.jl")
 # 3D `make_two_hole_ball_mortar_mesh` (binary excision with a coarse mortar
@@ -119,6 +127,10 @@ include("two_hole_ball_mortar.jl")
 # hole). Reuses `two_hole_ball_mortar.jl`'s `_HOLE_INFL_TANGENTIAL`, so include
 # it after that.
 include("one_hole_ball_mortar.jl")
+# 3D `make_asymmetric_two_hole_ball_mortar_mesh` (binary excision with
+# DIFFERENT radii / positions). Reuses `two_hole_ball_mortar.jl`'s
+# `_HOLE_INFL_TANGENTIAL` and `inflated_cube.jl`'s `_INFLATION_NEIGHBOUR`.
+include("asymmetric_two_hole_ball_mortar.jl")
 # Reference builders for non-conforming block interfaces
 # (`make_nonconforming_quad_mesh`, `make_nonconforming_hex_mesh`).
 include("nonconforming_builders.jl")
@@ -151,8 +163,10 @@ export
     make_cubed_square_mesh, make_inflated_square_mesh, make_annulus_mesh,
     make_two_hole_disk_mesh, make_two_hole_disk_mortar_mesh,
     make_one_hole_disk_mortar_mesh,
+    make_asymmetric_two_hole_disk_mortar_mesh,
     make_cubed_cube_mesh, make_inflated_cube_mesh, make_two_hole_ball_mesh,
     make_two_hole_ball_mortar_mesh, make_one_hole_ball_mortar_mesh,
+    make_asymmetric_two_hole_ball_mortar_mesh,
     make_shell_mesh,
     # Non-conforming reference builders
     make_nonconforming_quad_mesh, make_nonconforming_hex_mesh,

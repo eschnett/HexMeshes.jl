@@ -377,6 +377,104 @@ end
         q = mesh_quality(mc); @test q.n_inverted == 0; @test q.min_scaled_jacobian > 0
     end
 
+    # ---- ASYMMETRIC binary-excision mortar meshes (different radii /
+    #      positions). Holes sit at the EXACT d1,d2; a conforming TrilinearHex
+    #      / BilinearQuad transition ring absorbs the midpoint offset out to
+    #      the origin-centred outer ring, so only cube↔fill carries hanging
+    #      nodes. ---------------------------------------------------------
+    @testset "make_asymmetric_two_hole_ball_mortar_mesh" begin
+        # gap mode (default L): different radii, asymmetric off-centre pair.
+        m = make_asymmetric_two_hole_ball_mortar_mesh(Float64, 0.2, 0.4, 20.0,
+                                                      -0.7, 1.3, 8; M_f = 4)
+        @test !is_conforming(m)
+        @test n_mortar_faces(m.mortar) > 0
+        check_nonconforming_invariants(m)
+        @test n_patches(m) == 73                 # 12 hole + 43 fill + 6 trans + 6 infl + 6 shell
+        @test count(==(TrilinearHex), [pd.kind for pd in m.patch_desc]) == 6
+        # holes honoured EXACTLY (never snapped), with the given distinct radii.
+        @test m.patch_desc[1].inflation.center == (-0.7, 0.0, 0.0)
+        @test m.patch_desc[7].inflation.center == ( 1.3, 0.0, 0.0)
+        @test m.patch_desc[1].inflation.R1 == 0.2
+        @test m.patch_desc[7].inflation.R1 == 0.4
+        # far field beyond the transition is fully conforming: no Shell patch
+        # face is a mortar (only its outer boundary face).
+        for e in 1:m.Ne, f in 1:6
+            m.patch_desc[m.patch_id[e]].kind === Shell || continue
+            @test m.conn.neighbour[f, e] ≥ 0
+        end
+        # touching mode (L = s/2): the cubes meet at a seam.
+        mt = make_asymmetric_two_hole_ball_mortar_mesh(Float64, 0.2, 0.4, 20.0,
+                                                       -0.6, 0.6, 8; M_f = 4, L = 0.6)
+        @test !is_conforming(mt)
+        @test n_patches(mt) == 56                # 12 + 26 + 6 + 6 + 6
+        check_nonconforming_invariants(mt)
+        # symmetric input (Mx = 0): the transition is undistorted.
+        check_nonconforming_invariants(
+            make_asymmetric_two_hole_ball_mortar_mesh(Float64, 0.3, 0.3, 20.0,
+                                                      -1.0, 1.0, 8; M_f = 4))
+        # distortion control: a larger A_out raises the minimum scaled Jacobian.
+        q1 = mesh_quality(make_asymmetric_two_hole_ball_mortar_mesh(
+                 Float64, 0.2, 0.4, 30.0, -0.7, 1.3, 8; M_f = 4, A_out = 3.6))
+        q2 = mesh_quality(make_asymmetric_two_hole_ball_mortar_mesh(
+                 Float64, 0.2, 0.4, 30.0, -0.7, 1.3, 8; M_f = 4, A_out = 6.0))
+        @test q2.min_scaled_jacobian > q1.min_scaled_jacobian
+        # compactified outer boundary (R_out = Inf): relaxed invariants.
+        mc = make_asymmetric_two_hole_ball_mortar_mesh(Float64, 0.2, 0.4, Inf,
+                                                       -0.7, 1.3, 6; M_f = 4)
+        @test !is_conforming(mc)
+        for e in 1:mc.Ne, f in 1:6
+            nb = mc.conn.neighbour[f, e]; bd = mc.conn.bdry[f, e]
+            @test (nb > 0) + (nb == 0 && bd != 0) + (nb < 0) == 1
+            nb < 0 || continue
+            @test sum(_seg_area_a, mortar_segments(mc, f, e)) == 1
+        end
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)
+        qc = mesh_quality(mc); @test qc.n_inverted == 0; @test qc.min_scaled_jacobian > 0
+        # errors: M_f must be even; the two holes must be at distinct positions.
+        @test_throws AssertionError make_asymmetric_two_hole_ball_mortar_mesh(
+            Float64, 0.2, 0.4, 20.0, -0.7, 1.3, 8; M_f = 3)
+        @test_throws AssertionError make_asymmetric_two_hole_ball_mortar_mesh(
+            Float64, 0.2, 0.4, 20.0, 0.5, 0.5, 8; M_f = 4)
+    end
+
+    @testset "make_asymmetric_two_hole_disk_mortar_mesh" begin
+        m = make_asymmetric_two_hole_disk_mortar_mesh(Float64, 0.2, 0.4, 20.0,
+                                                      -0.7, 1.3, 8; M_f = 4)
+        @test !is_conforming(m)
+        @test n_mortar_faces(m.mortar) > 0
+        check_nonconforming_invariants(m)
+        @test n_patches(m) == 33                 # 8 + 13 + 4 + 4 + 4
+        @test count(==(BilinearQuad), [pd.kind for pd in m.patch_desc]) == 4
+        @test m.patch_desc[1].inflation.center == (-0.7, 0.0)
+        @test m.patch_desc[5].inflation.center == ( 1.3, 0.0)
+        @test m.patch_desc[1].inflation.R1 == 0.2
+        @test m.patch_desc[5].inflation.R1 == 0.4
+        for e in 1:m.Ne, f in 1:4
+            m.patch_desc[m.patch_id[e]].kind === Shell || continue
+            @test m.conn.neighbour[f, e] ≥ 0
+        end
+        mt = make_asymmetric_two_hole_disk_mortar_mesh(Float64, 0.2, 0.4, 20.0,
+                                                       -0.6, 0.6, 8; M_f = 4, L = 0.6)
+        @test !is_conforming(mt)
+        @test n_patches(mt) == 28                # 8 + 8 + 4 + 4 + 4
+        check_nonconforming_invariants(mt)
+        mc = make_asymmetric_two_hole_disk_mortar_mesh(Float64, 0.2, 0.4, Inf,
+                                                       -0.7, 1.3, 6; M_f = 4)
+        @test !is_conforming(mc)
+        for e in 1:mc.Ne, f in 1:4
+            mc.conn.neighbour[f, e] < 0 || continue
+            @test sum(_seg_area_a, mortar_segments(mc, f, e)) == 1
+        end
+        fin = [Tuple(mc.vertex_coords[:, v]) for v in 1:n_vertices(mc)
+               if all(isfinite, mc.vertex_coords[:, v])]
+        @test length(unique(fin)) == length(fin)
+        qc = mesh_quality(mc); @test qc.n_inverted == 0; @test qc.min_scaled_jacobian > 0
+        @test_throws AssertionError make_asymmetric_two_hole_disk_mortar_mesh(
+            Float64, 0.2, 0.4, 20.0, -0.7, 1.3, 8; M_f = 3)
+    end
+
     # ---- Precision robustness --------------------------------------
     @testset "Float32" begin
         m = make_nonconforming_quad_mesh(Float32, 1, 2, 3)
@@ -397,5 +495,13 @@ end
         m6 = make_one_hole_disk_mortar_mesh(Float32, 0.3f0, 8.0f0, 2; M_f = 2)
         @test !is_conforming(m6)
         check_nonconforming_invariants(m6)
+        m7 = make_asymmetric_two_hole_ball_mortar_mesh(Float32, 0.2f0, 0.4f0,
+                                                       20.0f0, -0.7f0, 1.3f0, 2; M_f = 2)
+        @test !is_conforming(m7)
+        check_nonconforming_invariants(m7)
+        m8 = make_asymmetric_two_hole_disk_mortar_mesh(Float32, 0.2f0, 0.4f0,
+                                                       20.0f0, -0.7f0, 1.3f0, 2; M_f = 2)
+        @test !is_conforming(m8)
+        check_nonconforming_invariants(m8)
     end
 end
