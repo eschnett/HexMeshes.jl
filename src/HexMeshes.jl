@@ -138,6 +138,8 @@ include("nonconforming_builders.jl")
 include("queries_2d.jl")
 # Host-side Jacobian-based mesh-quality diagnostics (`mesh_quality`).
 include("quality.jl")
+# Region classification for adaptive per-region refinement (`element_region`).
+include("regions.jl")
 
 export
     # Topology
@@ -175,7 +177,9 @@ export
     element_vertices, locate_point, interpolate_field,
     default_tol,
     # Mesh-quality diagnostics
-    mesh_quality,
+    mesh_quality, mesh_quality_report, select_quality_mesh,
+    # Region classification for adaptive refinement
+    REGIONS, element_region, regional_reduce,
     # Analytic patch ↔ global coordinate maps and point location
     patch_to_global, global_to_patch,
     locate_patch, locate_element_in_patch,

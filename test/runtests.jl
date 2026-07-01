@@ -9,4 +9,5 @@ using HexMeshes
     include("test_periodic.jl")
     include("test_interp_grad.jl")
     include("test_nonconforming.jl")
+    include("test_regions_quality.jl")
 end
